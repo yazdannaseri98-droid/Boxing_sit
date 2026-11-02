@@ -10605,49 +10605,85 @@ function CurriculumScreen({ title, items, onBack, onSelect, hasVideo, plan, onLo
       )}
       <div className="w-full rounded-full mb-4" style={{ background: "#D91E2B", height: "3px" }} />
 
+      {(() => {
+        const total = items.length;
+        const doneCount = items.filter((it) => isCompleted?.(it.n)).length;
+        const pct = total ? Math.round((doneCount / total) * 100) : 0;
+        return (
+          <div className="mb-4 rounded-2xl px-4 py-3" style={{ background: "linear-gradient(160deg, #23252B 0%, #17181C 100%)", border: "1px solid #34363d", boxShadow: "0 6px 18px rgba(0,0,0,0.35)" }}>
+            <div className="flex items-center justify-between mb-2">
+              <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-xs font-bold">{tr("{a} از {b} جلسه تکمیل شد", { a: doneCount, b: total })}</span>
+              <span style={{ fontFamily: "Oswald, sans-serif", color: "#F2CF5E" }} className="text-sm font-bold">{pct}%</span>
+            </div>
+            <div className="w-full rounded-full overflow-hidden" style={{ background: "#0E0F12", height: "7px" }}>
+              <div style={{ width: `${pct}%`, height: "100%", borderRadius: 999, background: "linear-gradient(90deg, #2FD27A, #8FF0B8)", boxShadow: "0 0 10px rgba(47,210,122,0.6)", transition: "width .5s" }} />
+            </div>
+          </div>
+        );
+      })()}
+
       <div className="flex flex-col gap-3">
-        <style>{`@keyframes lessonShine { 0% { transform: translateX(-140%) skewX(-18deg); } 55%, 100% { transform: translateX(380%) skewX(-18deg); } }`}</style>
-        {items.map((it) => {
-          const hasVid = hasVideo?.(it.n);
-          const locked = it.n > FREE_LESSONS_COUNT && !hasAccess;
-          const done = isCompleted?.(it.n);
-          const squareColor = done ? "#2FD27A" : "#DCEBF5";
-          return (
-            <button
-              key={it.n}
-              onClick={() => (locked ? onLockedSelect?.() : onSelect(it))}
-              className="relative w-full rounded-xl overflow-hidden flex items-center gap-3 px-4 active:scale-[0.98] transition-transform"
-              style={{ height: "70px", background: "#2B2C30", border: `1.5px solid ${squareColor}` }}
-            >
-              <img src={SPLASH_LOGO_SRC} alt="" draggable={false} className="absolute pointer-events-none" style={{ left: "50%", top: "50%", height: "92%", width: "auto", transform: "translate(-50%, -50%)", opacity: 0.13, objectFit: "contain" }} />
-              <div className="absolute inset-0 pointer-events-none overflow-hidden">
-                <div style={{ position: "absolute", top: 0, bottom: 0, width: "38%", background: "linear-gradient(90deg, transparent, rgba(220,235,245,0.22), transparent)", animation: `lessonShine 3.6s ease-in-out ${(it.n % 6) * 0.45}s infinite`, willChange: "transform" }} />
-              </div>
-              <div className="relative shrink-0 rounded-lg flex items-center justify-center" style={{ width: "40px", height: "40px", background: "#1E1F22", border: `1px solid ${squareColor}` }}>
-                <span style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6", fontSize: "20px" }} className="font-bold">{it.n}</span>
-              </div>
-              <span
-                style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", background: "linear-gradient(180deg, #FFF3B8 0%, #F2CF5E 38%, #B98A22 62%, #F8DF84 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent", filter: "drop-shadow(0 1px 1px rgba(0,0,0,0.6))", fontSize: "15px", fontWeight: 800, lineHeight: 1.6, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}
-                className="relative flex-1 text-right break-words"
+        <style>{`@keyframes lessonPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(242,207,94,0.0), 0 6px 16px rgba(0,0,0,0.4); } 50% { box-shadow: 0 0 18px 2px rgba(242,207,94,0.45), 0 6px 16px rgba(0,0,0,0.4); } }`}</style>
+        {(() => {
+          const nextN = (items.find((it) => !isCompleted?.(it.n) && !(it.n > FREE_LESSONS_COUNT && !hasAccess)) || {}).n;
+          return items.map((it) => {
+            const hasVid = hasVideo?.(it.n);
+            const locked = it.n > FREE_LESSONS_COUNT && !hasAccess;
+            const done = isCompleted?.(it.n);
+            const isNext = it.n === nextN;
+            const accent = done ? "#2FD27A" : locked ? "#6B7280" : isNext ? "#F2CF5E" : "#5BB4FF";
+            const free = it.n <= FREE_LESSONS_COUNT && !hasAccess;
+            return (
+              <button
+                key={it.n}
+                onClick={() => (locked ? onLockedSelect?.() : onSelect(it))}
+                className="relative w-full rounded-2xl overflow-hidden flex items-center gap-3 px-3 active:scale-[0.98] transition-transform"
+                style={{
+                  height: "78px",
+                  background: `linear-gradient(135deg, color-mix(in srgb, ${accent} 14%, #2B2D33) 0%, #22242A 45%, #17181C 100%)`,
+                  border: `1px solid color-mix(in srgb, ${accent} 55%, #2a2b30)`,
+                  boxShadow: "0 6px 16px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.07)",
+                  animation: isNext ? "lessonPulse 2.6s ease-in-out infinite" : "none",
+                  opacity: locked ? 0.82 : 1,
+                }}
               >
-                {it.t}
-              </span>
-              <div className="relative shrink-0 flex items-center justify-center">
-                {locked ? (
-                  <span style={{ fontSize: "22px", lineHeight: 1 }}>🔒</span>
-                ) : done ? (
-                  <CheckIcon className="w-7 h-7" style={{ color: "#2FD27A" }} />
-                ) : (
-                  hasVid && (
-                    <div className="rounded-full flex items-center justify-center" style={{ width: "34px", height: "34px", background: "#DCEBF5" }}>
-                      <div style={{ width: 0, height: 0, borderTop: "7px solid transparent", borderBottom: "7px solid transparent", borderRight: "11px solid #2B2C30", marginRight: "3px" }} />
+                <img src={SPLASH_LOGO_SRC} alt="" draggable={false} className="absolute pointer-events-none" style={{ left: "46%", top: "50%", height: "110%", width: "auto", transform: "translate(-50%, -50%)", opacity: 0.07 }} />
+                <div className="absolute pointer-events-none" style={{ top: 10, bottom: 10, insetInlineStart: 0, width: 4, borderRadius: 4, background: accent, boxShadow: `0 0 10px ${accent}` }} />
+                <div className="relative shrink-0 flex items-center justify-center" style={{ width: 46, height: 46, borderRadius: 14, background: done ? "linear-gradient(145deg, #3BE08A, #168F4F)" : `linear-gradient(145deg, #34363D, #1A1B1F)`, border: `1.5px solid ${accent}`, boxShadow: `0 0 12px color-mix(in srgb, ${accent} 45%, transparent), inset 0 1px 0 rgba(255,255,255,0.15)` }}>
+                  {done ? <CheckIcon className="w-6 h-6" style={{ color: "#06260F" }} /> : <span style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6", fontSize: "22px", lineHeight: 1 }} className="font-bold">{it.n}</span>}
+                </div>
+                <div className="relative flex-1 min-w-0 flex flex-col items-start gap-1">
+                  <span
+                    style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", background: "linear-gradient(180deg, #FFF3B8 0%, #F2CF5E 38%, #B98A22 62%, #F8DF84 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent", fontSize: "15px", lineHeight: 1.5, fontWeight: 800 }}
+                    className="text-start break-words"
+                  >
+                    {it.t}
+                  </span>
+                  {(free || isNext) && (
+                    <span style={{ fontFamily: "Vazirmatn, sans-serif", fontSize: "10px", fontWeight: 800, color: isNext ? "#1A1405" : "#04210F", background: isNext ? "linear-gradient(90deg, #F8DF84, #F2CF5E)" : "linear-gradient(90deg, #8FF0B8, #2FD27A)", borderRadius: 999, padding: "1px 8px" }}>
+                      {isNext ? tr("جلسه‌ی بعدی") : tr("رایگان")}
+                    </span>
+                  )}
+                </div>
+                <div className="relative shrink-0 flex items-center justify-center">
+                  {locked ? (
+                    <div className="rounded-full flex items-center justify-center" style={{ width: 38, height: 38, background: "rgba(107,114,128,0.25)", border: "1px solid rgba(107,114,128,0.6)", fontSize: 18 }}>🔒</div>
+                  ) : done ? (
+                    <div className="rounded-full flex items-center justify-center" style={{ width: 38, height: 38, background: "rgba(47,210,122,0.16)", border: "1px solid rgba(47,210,122,0.6)" }}>
+                      <CheckIcon className="w-5 h-5" style={{ color: "#2FD27A" }} />
                     </div>
-                  )
-                )}
-              </div>
-            </button>
-          );
-        })}
+                  ) : (
+                    hasVid && (
+                      <div className="rounded-full flex items-center justify-center" style={{ width: 40, height: 40, background: isNext ? "linear-gradient(145deg, #FFE08A, #E8B33D)" : "linear-gradient(145deg, #F2F8FD, #BFD6E8)", boxShadow: `0 0 12px color-mix(in srgb, ${accent} 55%, transparent)` }}>
+                        <div style={{ width: 0, height: 0, borderTop: "8px solid transparent", borderBottom: "8px solid transparent", borderInlineStart: "12px solid #1E1F22", marginInlineStart: "3px" }} />
+                      </div>
+                    )
+                  )}
+                </div>
+              </button>
+            );
+          });
+        })()}
       </div>
     </div>
   );
