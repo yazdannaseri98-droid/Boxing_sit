@@ -1203,6 +1203,35 @@ async function apiSetChapterVisibility(key, visible, token) {
   return data.visible;
 }
 
+async function apiFetchAPlus() {
+  if (DEMO_MODE) {
+    return (await AppStorage.get("demo-aplus")) === "true";
+  }
+  try {
+    const res = await apiFetch(`${API_BASE_URL}/settings/aplus`);
+    const data = await res.json().catch(() => ({}));
+    return Boolean(res.ok && data.ok && data.enabled);
+  } catch {
+    return false;
+  }
+}
+
+async function apiSetAPlus(enabled, token) {
+  if (DEMO_MODE) {
+    await AppStorage.set("demo-aplus", String(Boolean(enabled)));
+    return Boolean(enabled);
+  }
+  const res = await apiFetch(`${API_BASE_URL}/settings/aplus`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ enabled: Boolean(enabled) }),
+  });
+  if (res.status === 401) triggerAuthFailure();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(data.error || tr("تغییر وضعیت دوره با خطا مواجه شد"));
+  return Boolean(data.enabled);
+}
+
 async function apiFetchChapterTitles() {
   if (DEMO_MODE) {
     const stored = await AppStorage.get("demo-chapter-titles");
@@ -3149,6 +3178,26 @@ function ProfileScreen({ sessionsCount, badgeUnlocked, progressPercent, practice
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+// کلید اصلی دوره A+ (فقط ادمین می‌بینه): وقتی خاموشه دوره از صفحه‌ی اصلی و صفحه‌ی اشتراکِ کاربرا کامل مخفیه
+function APlusSwitch({ enabled, onToggle }) {
+  const [saving, setSaving] = useState(false);
+  return (
+    <div className="rounded-xl px-3 py-2.5 mb-3 flex items-center gap-3" dir={APP_DIR} style={{ background: enabled ? "rgba(47,210,122,0.12)" : "rgba(217,30,43,0.12)", border: `1px solid ${enabled ? "rgba(47,210,122,0.55)" : "rgba(217,30,43,0.55)"}` }}>
+      <span className="flex-1 text-xs font-bold leading-5" style={{ fontFamily: "Vazirmatn, sans-serif", color: enabled ? "#7CE8AE" : "#FF8A92" }}>
+        {enabled ? tr("دوره A+ برای همه‌ی کاربرا فعاله") : tr("دوره A+ مخفیه؛ فقط ادمین می‌بینه")}
+      </span>
+      <button
+        disabled={saving}
+        onClick={async () => { setSaving(true); try { await onToggle?.(!enabled); } finally { setSaving(false); } }}
+        className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-black"
+        style={{ fontFamily: "Vazirmatn, sans-serif", background: enabled ? "#D91E2B" : "#2FD27A", color: enabled ? "#fff" : "#04210F", opacity: saving ? 0.6 : 1 }}
+      >
+        {saving ? "..." : enabled ? tr("مخفی کردن دوره A+") : tr("فعال‌سازی دوره A+")}
+      </button>
     </div>
   );
 }
@@ -8227,7 +8276,7 @@ function HmShortcuts({ items }) {
   );
 }
 
-function HomeScreen({ onNavigate, menuOpen, setMenuOpen, onLogout, isAdmin, accountName, accountContact, onOpenAccount, memberCount, realMemberCount, adminStats, onSetMemberCount, chapterVisibility, onToggleChapterVisibility, onOpenSupport, chapterTitles, supportStatus, onInviteFriends, isGuest, onGuestLogin, completed, nextLesson, onContinue, onOpenProgramCat, plan, authToken }) {
+function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenuOpen, onLogout, isAdmin, accountName, accountContact, onOpenAccount, memberCount, realMemberCount, adminStats, onSetMemberCount, chapterVisibility, onToggleChapterVisibility, onOpenSupport, chapterTitles, supportStatus, onInviteFriends, isGuest, onGuestLogin, completed, nextLesson, onContinue, onOpenProgramCat, plan, authToken }) {
   const [editingCount, setEditingCount] = useState(false);
   const [countDraft, setCountDraft] = useState(String(memberCount));
   const [inviteOpen, setInviteOpen] = useState(false); // انتخاب نوع لینک دعوت
@@ -8511,7 +8560,9 @@ function HomeScreen({ onNavigate, menuOpen, setMenuOpen, onLogout, isAdmin, acco
                     })}
                   </HmRow>
                 </div>
+                {(aPlusEnabled || isAdmin || plan === "gold") && (
                 <div className="mt-6">
+                  {isAdmin && <div className="px-1"><APlusSwitch enabled={aPlusEnabled} onToggle={onToggleAPlus} /></div>}
                   <HmSectionTitle title="دوره A+" sub="فصل‌های ۴ تا ۷" color="#F2CF5E" gold />
                   <HmRow tone="blue" auto>
                     {HM_CHAPTERS.filter((c) => c.gated).map((c) => {
@@ -8544,6 +8595,7 @@ function HomeScreen({ onNavigate, menuOpen, setMenuOpen, onLogout, isAdmin, acco
                     })}
                   </HmRow>
                 </div>
+                )}
 
               </>
             );
@@ -8675,7 +8727,7 @@ function HomeScreen({ onNavigate, menuOpen, setMenuOpen, onLogout, isAdmin, acco
 }
 
 // ---------- ارتباط با ما (پایین منو) ----------
-const CONTACT_EMAIL = "Naseri.boxing.academy@gmail.com";
+const CONTACT_EMAIL = ["Naseri.boxing.academy", "gmail.com"].join("@");
 const CONTACT_TELEGRAM_ID = "@Nasseri_boxing_academy";
 
 function GmailLogo({ className }) {
@@ -10759,8 +10811,7 @@ function PlanCard({ tone, delay = 0, className = "", children }) {
 
 const GRAD_WHITE = { background: "linear-gradient(180deg, #FFFFFF 0%, #ECEFF5 45%, #A9B0BD 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent" };
 const PLAN_FRAME_CSS = `
-  .plan-strip { scrollbar-width: none; transform: translateZ(0); overscroll-behavior-x: contain; }
-  .plan-strip::-webkit-scrollbar { display: none; }
+  
   .pf-mask { position: absolute; inset: 0; pointer-events: none; -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; overflow: hidden; }
   .pf-sweep { position: absolute; top: -10%; bottom: -10%; left: 0; width: 34%; transform: translateX(-160%) skewX(-18deg); animation: pfSweep 9s ease-in-out infinite; will-change: transform; background: linear-gradient(90deg, transparent, rgba(var(--pf-a),0.2), rgba(255,255,255,0.4), rgba(var(--pf-a),0.2), transparent); }
   .pf-pulse { position: absolute; inset: 0; animation: pfPulse 3.4s ease-in-out infinite; will-change: opacity; background: radial-gradient(ellipse at 50% 0%, rgba(var(--pf-b),0.55), transparent 55%), radial-gradient(ellipse at 50% 100%, rgba(var(--pf-c),0.4), transparent 55%); }
@@ -11091,7 +11142,7 @@ function PlanEditor({ planKey, initial, onSave, onReset, onClose }) {
   );
 }
 
-function SubscriptionScreen({ plan, planExpiresAt, authToken, isLoggedIn, onRequireLogin, onPlanConfirmed, chapterVisibility, chapterTitles, promoText, plans, isAdmin, onSavePromoText, onSavePlan, onResetPlan }) {
+function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, authToken, isLoggedIn, onRequireLogin, onPlanConfirmed, chapterVisibility, chapterTitles, promoText, plans, isAdmin, onSavePromoText, onSavePlan, onResetPlan }) {
   const pl = mergePlans(plans);
   const [editingPlan, setEditingPlan] = useState(null); // یکی از PLAN_KEYS یا null
   // اسم فصل‌ها همون اسمیه که ادمین توی صفحه‌ی اصلی گذاشته (با تغییرش، این‌جا هم خودکار عوض می‌شه)
@@ -11232,27 +11283,27 @@ function SubscriptionScreen({ plan, planExpiresAt, authToken, isLoggedIn, onRequ
       <style>{PLAN_CARD_CSS + PLAN_FRAME_CSS}</style>
 
       {/* پلن‌ها: قاب طلایی */}
-      {/* سه باکس دوره اول: اسکرول افقی روی پس‌زمینه‌ی نوک‌مدادی */}
-      <div className="plan-strip mb-5" dir={APP_DIR} style={{ margin: "0 -20px 20px", padding: "18px 20px", display: "flex", gap: 14, overflowX: "auto", scrollSnapType: "x mandatory", WebkitOverflowScrolling: "touch", background: "linear-gradient(180deg, #4a4e55 0%, #35383d 45%, #2a2c30 100%)", backgroundImage: "repeating-linear-gradient(135deg, rgba(255,255,255,0.035) 0 2px, transparent 2px 7px), linear-gradient(180deg, #4a4e55 0%, #35383d 45%, #2a2c30 100%)", borderTop: "1px solid #6a6f78", borderBottom: "1px solid #1a1b1e", boxShadow: "inset 0 8px 18px rgba(0,0,0,0.35), inset 0 -8px 18px rgba(0,0,0,0.35)" }}>
-        <div style={{ flex: "0 0 100%", scrollSnapAlign: "center" }}>
-          <PlanFrame img="assets/plan-first.webp" edit={isAdmin && <PlanEditButton onClick={() => setEditingPlan("silver")} />}>
-            {renderPlanBody("silver", silverChapterNames)}
-          </PlanFrame>
-        </div>
-        <div style={{ flex: "0 0 100%", scrollSnapAlign: "center" }}>
-          <PlanFrame img="assets/plan-silver.webp" tier="silver" label={tr("نقره‌ای")} delay={0.8} edit={isAdmin && <PlanEditButton onClick={() => setEditingPlan("silver6")} />}>
-            {renderPlanBody("silver6", silverChapterNames)}
-          </PlanFrame>
-        </div>
-        <div style={{ flex: "0 0 100%", scrollSnapAlign: "center" }}>
-          <PlanFrame img="assets/plan-bronze.webp" tier="bronze" label={tr("برنزی")} delay={1.2} edit={isAdmin && <PlanEditButton onClick={() => setEditingPlan("bronze3")} />}>
-            {renderPlanBody("bronze3", silverChapterNames)}
-          </PlanFrame>
-        </div>
+      {/* سه باکس دوره اول: زیر هم، با اسکرول عمودی صفحه، روی پس‌زمینه‌ی نوک‌مدادی */}
+      <div dir={APP_DIR} style={{ margin: "0 -20px 20px", padding: "18px 20px", display: "flex", flexDirection: "column", gap: 18, background: "linear-gradient(180deg, #4a4e55 0%, #35383d 45%, #2a2c30 100%)", backgroundImage: "repeating-linear-gradient(135deg, rgba(255,255,255,0.035) 0 2px, transparent 2px 7px), linear-gradient(180deg, #4a4e55 0%, #35383d 45%, #2a2c30 100%)", borderTop: "1px solid #6a6f78", borderBottom: "1px solid #1a1b1e", boxShadow: "inset 0 8px 18px rgba(0,0,0,0.35), inset 0 -8px 18px rgba(0,0,0,0.35)" }}>
+        <PlanFrame img="assets/plan-first.webp" edit={isAdmin && <PlanEditButton onClick={() => setEditingPlan("silver")} />}>
+          {renderPlanBody("silver", silverChapterNames)}
+        </PlanFrame>
+        <PlanFrame img="assets/plan-silver.webp" tier="silver" label={tr("نقره‌ای")} delay={0.8} edit={isAdmin && <PlanEditButton onClick={() => setEditingPlan("silver6")} />}>
+          {renderPlanBody("silver6", silverChapterNames)}
+        </PlanFrame>
+        <PlanFrame img="assets/plan-bronze.webp" tier="bronze" label={tr("برنزی")} delay={1.2} edit={isAdmin && <PlanEditButton onClick={() => setEditingPlan("bronze3")} />}>
+          {renderPlanBody("bronze3", silverChapterNames)}
+        </PlanFrame>
       </div>
-      <PlanFrame img="assets/plan-second.webp" delay={1.6} className="mb-3" edit={isAdmin && <PlanEditButton onClick={() => setEditingPlan("gold")} />}>
-        {renderPlanBody("gold", goldChapterNames)}
-      </PlanFrame>
+      {/* دوره A+ (اشتراک دوم): فقط وقتی ادمین فعالش کرده برای همه دیده می‌شه؛ ادمین و کسی که قبلاً خریده همیشه می‌بینه */}
+      {(aPlusEnabled || isAdmin || plan === "gold") && (
+        <div className="mb-3">
+          {isAdmin && <APlusSwitch enabled={aPlusEnabled} onToggle={onToggleAPlus} />}
+          <PlanFrame img="assets/plan-second.webp" delay={1.6} edit={isAdmin && <PlanEditButton onClick={() => setEditingPlan("gold")} />}>
+            {renderPlanBody("gold", goldChapterNames)}
+          </PlanFrame>
+        </div>
+      )}
 
       {error && (
         <p style={{ fontFamily: "Vazirmatn, sans-serif", color: "#D91E2B" }} className="text-xs text-center mt-2">
@@ -11611,6 +11662,7 @@ function App() {
   useEffect(() => { loadAppBuild().then(setAppBuild); }, []);
   const [promoTextRaw, setPromoText] = useState(""); // متن تبلیغاتی صفحه‌ی اشتراک (خالی = پیش‌فرض)
   const [chapterVisibility, setChapterVisibility] = useState({ fight: false, fightb: false, partner: false, focus: false });
+  const [aPlusEnabled, setAPlusEnabled] = useState(false); // دوره A+ پیش‌فرض مخفیه تا ادمین فعالش کنه
   const [chapterTitlesRaw, setChapterTitles] = useState({});
   const [contentOverridesRaw, setContentOverrides] = useState({});
   // ترجمه‌ی خودکار متن‌های ویرایش‌شده‌ی ادمین (برای ادمین، متن اصلی نشون داده می‌شه)
@@ -11833,6 +11885,7 @@ function App() {
     apiFetchLessonTitles().then(setLessonTitles);
     apiFetchMemberCount().then(setMemberCount);
     apiFetchChapterVisibility().then(setChapterVisibility);
+    apiFetchAPlus().then(setAPlusEnabled);
     apiFetchChapterTitles().then(setChapterTitles);
     apiFetchPromoText().then(setPromoText);
     apiFetchAppUpdate().then(setAppUpdate);
@@ -11985,6 +12038,11 @@ function App() {
   const handleSetMemberCount = async (newCount) => {
     const saved = await apiSetMemberCount(newCount, authToken);
     setMemberCount(saved);
+  };
+
+  const handleToggleAPlus = async (enabled) => {
+    const saved = await apiSetAPlus(enabled, authToken);
+    setAPlusEnabled(saved);
   };
 
   const handleToggleChapterVisibility = async (key, visible) => {
@@ -12376,7 +12434,7 @@ function App() {
     "basic",
     "advanced",
     "extra",
-    ...NEW_CHAPTER_KEYS.filter((k) => authUser?.isAdmin || chapterVisibility?.[k]),
+    ...NEW_CHAPTER_KEYS.filter((k) => authUser?.isAdmin || ((aPlusEnabled || authUser?.plan === "gold") && chapterVisibility?.[k])),
   ];
   const nextLesson = computeNextLesson(
     lastLesson,
@@ -12678,6 +12736,8 @@ function App() {
                 setStep("profile");
               }}
               onSetMemberCount={handleSetMemberCount}
+              aPlusEnabled={aPlusEnabled}
+              onToggleAPlus={handleToggleAPlus}
               chapterVisibility={chapterVisibility}
               onToggleChapterVisibility={handleToggleChapterVisibility}
               onOpenSupport={handleOpenSupport}
@@ -13037,6 +13097,8 @@ function App() {
               authToken={authToken}
               isLoggedIn={Boolean(authToken)}
               onRequireLogin={authUser?.isGuest ? handleLeaveGuest : null}
+              aPlusEnabled={aPlusEnabled}
+              onToggleAPlus={handleToggleAPlus}
               chapterVisibility={chapterVisibility}
               chapterTitles={chapterTitles}
               promoText={promoText}
