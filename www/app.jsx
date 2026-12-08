@@ -17,9 +17,9 @@ function readStoredLang() {
     const v = window.localStorage.getItem(LANG_STORAGE_KEY);
     if (APP_LANGS.some((l) => l.code === v)) return v;
   } catch {
-    // حافظه در دسترس نیست؛ فارسی
+    // حافظه در دسترس نیست؛ پیش‌فرض انگلیسی
   }
-  return "fa";
+  return "en"; // زبان پیش‌فرض: انگلیسی (کاربری که زبان رو عوض کرده باشه، انتخاب خودش می‌مونه)
 }
 const APP_LANG = readStoredLang();
 const APP_LANG_INFO = APP_LANGS.find((l) => l.code === APP_LANG);
@@ -8509,7 +8509,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
 
                 <div className="mt-6">
                   <HmSectionTitle title="دوره A" sub="سه فصل اول" color="#F2CF5E" gold />
-                  <HmRow tone="blue">
+                  <HmRow tone="blue" auto>
                     {HM_CHAPTERS.filter((c) => !c.gated).map((c) => {
                       const { img, arr } = hmChapterData(c);
                       const real = arr.filter((it) => it.t && it.t !== PLACEHOLDER_LESSON_TITLE);
@@ -10900,10 +10900,10 @@ function PromoBanner({ text, isAdmin, onSave }) {
       data-testid="promo-banner"
       className="relative w-full rounded-2xl overflow-hidden mb-4"
       style={{
-        background: "linear-gradient(120deg, #5B21B6 0%, #C026D3 52%, #06B6D4 100%)",
-        border: "1px solid rgba(255,255,255,0.28)",
-        // درخشش ثابت (سبک برای گوشی)؛ «زنده بودن» از لایه‌های متحرک زیر میاد که فقط opacity/transform عوض می‌کنن
-        boxShadow: "0 0 30px rgba(192,38,211,0.50), 0 0 60px rgba(91,33,182,0.32), inset 0 0 18px rgba(255,255,255,0.12)",
+        // پس‌زمینه‌ی نوک‌مدادی: خاکستریِ گرافیتی با بافت خط‌های مورب ریز
+        background: "repeating-linear-gradient(135deg, rgba(255,255,255,0.045) 0 2px, transparent 2px 7px), linear-gradient(160deg, #5a5e66 0%, #3d4046 42%, #2b2d31 100%)",
+        border: "1.5px solid #8b8f98",
+        boxShadow: "0 8px 22px rgba(0,0,0,0.5), 0 0 22px rgba(242,207,94,0.22), inset 0 1px 0 rgba(255,255,255,0.25), inset 0 -10px 24px rgba(0,0,0,0.35)",
       }}
     >
       <style>{`
@@ -10913,11 +10913,11 @@ function PromoBanner({ text, isAdmin, onSave }) {
       `}</style>
       <div
         className="promo-anim absolute inset-0 pointer-events-none"
-        style={{ background: "radial-gradient(ellipse at 50% 120%, rgba(6,182,212,0.75), transparent 62%)", animation: "promoPulse 3.2s ease-in-out infinite", willChange: "opacity" }}
+        style={{ background: "radial-gradient(ellipse at 50% 120%, rgba(242,207,94,0.35), transparent 62%)", animation: "promoPulse 3.2s ease-in-out infinite", willChange: "opacity" }}
       />
       <div
         className="promo-anim absolute top-0 bottom-0 pointer-events-none"
-        style={{ width: "40%", background: "linear-gradient(90deg, transparent, rgba(255,255,255,0.20), transparent)", animation: "promoShine 4.5s ease-in-out infinite", willChange: "transform" }}
+        style={{ width: "40%", background: "linear-gradient(90deg, transparent, rgba(255,255,255,0.16), transparent)", animation: "promoShine 4.5s ease-in-out infinite", willChange: "transform" }}
       />
 
       {editing ? (
@@ -10954,7 +10954,7 @@ function PromoBanner({ text, isAdmin, onSave }) {
               <button
                 onClick={() => save(draft)}
                 disabled={saving}
-                style={{ fontFamily: "Vazirmatn, sans-serif", background: "#fff", color: "#5B21B6" }}
+                style={{ fontFamily: "Vazirmatn, sans-serif", background: "#F2CF5E", color: "#1A1405" }}
                 className="rounded-lg px-4 py-1.5 text-xs font-black"
               >
                 {saving ? "…" : tr("ذخیره")}
@@ -10968,22 +10968,22 @@ function PromoBanner({ text, isAdmin, onSave }) {
           )}
         </div>
       ) : (
-        <div className="relative flex items-center justify-center px-12" style={{ height: "80px" }}>
+        <div className="relative flex items-center justify-center px-12" style={{ minHeight: "150px", padding: "26px 48px" }}>
           <p
             data-testid="promo-text"
             style={{
               fontFamily: "Vazirmatn, sans-serif",
-              color: "#fff",
-              lineHeight: 1.8,
-              fontSize: "14px",
-              fontWeight: 800,
+              lineHeight: 1.9,
+              fontSize: "19px",
+              fontWeight: 900,
               textAlign: "center",
               whiteSpace: "pre-line",
-              display: "-webkit-box",
-              WebkitLineClamp: 2,
-              WebkitBoxOrient: "vertical",
-              overflow: "hidden",
-              textShadow: "0 1px 10px rgba(0,0,0,0.45)",
+              // طلایی برجسته: گرادیان فلزی + سایه‌ی عمق
+              background: "linear-gradient(180deg, #FFF6C8 0%, #F6D56A 32%, #C8921F 58%, #F9E08C 100%)",
+              WebkitBackgroundClip: "text",
+              backgroundClip: "text",
+              WebkitTextFillColor: "transparent",
+              filter: "drop-shadow(0 2px 0 #6b4a0c) drop-shadow(0 4px 8px rgba(0,0,0,0.65))",
             }}
           >
             {shown}
@@ -11966,25 +11966,45 @@ function App() {
     loadPublicData();
   }, []);
 
+  // تعداد کل مخاطبان خودش به‌روز می‌شه (هر ۶۰ ثانیه، وقتی اپ جلوی چشمه)
+  useEffect(() => {
+    const iv = setInterval(() => { if (document.visibilityState === "visible") apiFetchMemberCount().then(setMemberCount); }, 60000);
+    return () => clearInterval(iv);
+  }, []);
+
   // حضور آنلاین: تا وقتی اپ جلوی چشم کاربره (غیر ادمین) هر ۳۰ ثانیه پینگ می‌فرسته؛ ادمین حساب نمی‌شه
   useEffect(() => {
     if (DEMO_MODE || authUser?.isAdmin) return;
     let cid = "";
     try { cid = localStorage.getItem("presence_cid") || ""; if (!cid) { cid = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/[^A-Za-z0-9_-]/g, ""); localStorage.setItem("presence_cid", cid); } } catch { cid = String(Math.random()).slice(2) + Date.now(); }
-    let active = true; // وقتی اپ اندروید می‌ره پس‌زمینه false می‌شه
-    const ping = () => {
-      if (!active || document.visibilityState !== "visible") return;
-      fetch(`${API_BASE_URL}/presence/ping`, { method: "POST", headers: { "Content-Type": "application/json", ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) }, body: JSON.stringify({ clientId: cid }), keepalive: true }).catch(() => {});
-    };
+    // هر دستگاه با clientId خودش پینگ می‌ده. وقتی اپ میره پس‌زمینه یا بسته میشه، خروج صریح می‌فرسته تا عدد فوری درست بشه
+    // (پنجره‌ی انقضا فقط برای وقتیه که اپ بی‌صدا کشته شده باشه).
+    let inForeground = document.visibilityState === "visible";
+    const send = (path, withAuth) => fetch(`${API_BASE_URL}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(withAuth && authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
+      body: JSON.stringify({ clientId: cid }),
+      keepalive: true,
+    }).catch(() => {});
+    const ping = () => { if (inForeground) send("/presence/ping", true); };
+    const leave = () => { inForeground = false; send("/presence/leave", false); };
+    const onForeground = () => { inForeground = true; ping(); };
+    const onVis = () => { if (document.visibilityState === "visible") onForeground(); else leave(); };
     ping();
     const iv = setInterval(ping, 30000);
-    document.addEventListener("visibilitychange", ping);
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("pagehide", leave);
     let stateHandle = null;
     try {
       const CapApp = window.Capacitor?.Plugins?.App;
-      if (CapApp?.addListener) Promise.resolve(CapApp.addListener("appStateChange", (st) => { active = Boolean(st?.isActive); if (active) ping(); })).then((h) => { stateHandle = h; }).catch(() => {});
+      if (CapApp?.addListener) Promise.resolve(CapApp.addListener("appStateChange", (st) => { if (st?.isActive) onForeground(); else leave(); })).then((h) => { stateHandle = h; }).catch(() => {});
     } catch {}
-    return () => { clearInterval(iv); document.removeEventListener("visibilitychange", ping); try { stateHandle?.remove?.(); } catch {} };
+    return () => {
+      clearInterval(iv);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("pagehide", leave);
+      try { stateHandle?.remove?.(); } catch {}
+    };
   }, [authUser?.isAdmin, authToken]);
 
   // ادمین: عدد آنلاین‌ها هر ۱۵ ثانیه تازه می‌شه

@@ -15,7 +15,7 @@ function readStoredLang() {
     if (APP_LANGS.some((l) => l.code === v)) return v;
   } catch {
   }
-  return "fa";
+  return "en";
 }
 const APP_LANG = readStoredLang();
 const APP_LANG_INFO = APP_LANGS.find((l) => l.code === APP_LANG);
@@ -7212,7 +7212,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
       { key: "programs", label: tr("\u0628\u0631\u0646\u0627\u0645\u0647\u200C\u0647\u0627\u06CC \u062A\u062E\u0635\u0635\u06CC"), img: "assets/sc-programs.webp", onClick: () => onNavigate("programs") },
       { key: "timer", label: tr("\u062A\u0627\u06CC\u0645\u0631 \u062A\u0645\u0631\u06CC\u0646"), img: "assets/sc-timer.webp", onClick: () => onNavigate("timer") },
       { key: "boxsci", label: tr("\u0639\u0644\u0648\u0645 \u0636\u0631\u0648\u0631\u06CC \u0628\u0648\u06A9\u0633"), img: "assets/sc-boxsci.webp", onClick: () => onNavigate("boxsci") }
-    ] })), /* @__PURE__ */ React.createElement("div", { className: "mt-6" }, /* @__PURE__ */ React.createElement(HmSectionTitle, { title: "\u062F\u0648\u0631\u0647 A", sub: "\u0633\u0647 \u0641\u0635\u0644 \u0627\u0648\u0644", color: "#F2CF5E", gold: true }), /* @__PURE__ */ React.createElement(HmRow, { tone: "blue" }, HM_CHAPTERS.filter((c) => !c.gated).map((c) => {
+    ] })), /* @__PURE__ */ React.createElement("div", { className: "mt-6" }, /* @__PURE__ */ React.createElement(HmSectionTitle, { title: "\u062F\u0648\u0631\u0647 A", sub: "\u0633\u0647 \u0641\u0635\u0644 \u0627\u0648\u0644", color: "#F2CF5E", gold: true }), /* @__PURE__ */ React.createElement(HmRow, { tone: "blue", auto: true }, HM_CHAPTERS.filter((c) => !c.gated).map((c) => {
       const { img, arr } = hmChapterData(c);
       const real = arr.filter((it) => it.t && it.t !== PLACEHOLDER_LESSON_TITLE);
       const d = real.filter((it) => done[`${c.key}-${it.n}`]).length;
@@ -9143,10 +9143,10 @@ function PromoBanner({ text, isAdmin, onSave }) {
       "data-testid": "promo-banner",
       className: "relative w-full rounded-2xl overflow-hidden mb-4",
       style: {
-        background: "linear-gradient(120deg, #5B21B6 0%, #C026D3 52%, #06B6D4 100%)",
-        border: "1px solid rgba(255,255,255,0.28)",
-        // درخشش ثابت (سبک برای گوشی)؛ «زنده بودن» از لایه‌های متحرک زیر میاد که فقط opacity/transform عوض می‌کنن
-        boxShadow: "0 0 30px rgba(192,38,211,0.50), 0 0 60px rgba(91,33,182,0.32), inset 0 0 18px rgba(255,255,255,0.12)"
+        // پس‌زمینه‌ی نوک‌مدادی: خاکستریِ گرافیتی با بافت خط‌های مورب ریز
+        background: "repeating-linear-gradient(135deg, rgba(255,255,255,0.045) 0 2px, transparent 2px 7px), linear-gradient(160deg, #5a5e66 0%, #3d4046 42%, #2b2d31 100%)",
+        border: "1.5px solid #8b8f98",
+        boxShadow: "0 8px 22px rgba(0,0,0,0.5), 0 0 22px rgba(242,207,94,0.22), inset 0 1px 0 rgba(255,255,255,0.25), inset 0 -10px 24px rgba(0,0,0,0.35)"
       }
     },
     /* @__PURE__ */ React.createElement("style", null, `
@@ -9158,14 +9158,14 @@ function PromoBanner({ text, isAdmin, onSave }) {
       "div",
       {
         className: "promo-anim absolute inset-0 pointer-events-none",
-        style: { background: "radial-gradient(ellipse at 50% 120%, rgba(6,182,212,0.75), transparent 62%)", animation: "promoPulse 3.2s ease-in-out infinite", willChange: "opacity" }
+        style: { background: "radial-gradient(ellipse at 50% 120%, rgba(242,207,94,0.35), transparent 62%)", animation: "promoPulse 3.2s ease-in-out infinite", willChange: "opacity" }
       }
     ),
     /* @__PURE__ */ React.createElement(
       "div",
       {
         className: "promo-anim absolute top-0 bottom-0 pointer-events-none",
-        style: { width: "40%", background: "linear-gradient(90deg, transparent, rgba(255,255,255,0.20), transparent)", animation: "promoShine 4.5s ease-in-out infinite", willChange: "transform" }
+        style: { width: "40%", background: "linear-gradient(90deg, transparent, rgba(255,255,255,0.16), transparent)", animation: "promoShine 4.5s ease-in-out infinite", willChange: "transform" }
       }
     ),
     editing ? /* @__PURE__ */ React.createElement("div", { className: "relative p-3" }, /* @__PURE__ */ React.createElement(
@@ -9203,27 +9203,27 @@ function PromoBanner({ text, isAdmin, onSave }) {
       {
         onClick: () => save(draft),
         disabled: saving,
-        style: { fontFamily: "Vazirmatn, sans-serif", background: "#fff", color: "#5B21B6" },
+        style: { fontFamily: "Vazirmatn, sans-serif", background: "#F2CF5E", color: "#1A1405" },
         className: "rounded-lg px-4 py-1.5 text-xs font-black"
       },
       saving ? "\u2026" : tr("\u0630\u062E\u06CC\u0631\u0647")
-    ))), error && /* @__PURE__ */ React.createElement("p", { style: { fontFamily: "Vazirmatn, sans-serif", color: "#FFE4E6" }, className: "text-xs mt-2 text-center" }, error)) : /* @__PURE__ */ React.createElement("div", { className: "relative flex items-center justify-center px-12", style: { height: "80px" } }, /* @__PURE__ */ React.createElement(
+    ))), error && /* @__PURE__ */ React.createElement("p", { style: { fontFamily: "Vazirmatn, sans-serif", color: "#FFE4E6" }, className: "text-xs mt-2 text-center" }, error)) : /* @__PURE__ */ React.createElement("div", { className: "relative flex items-center justify-center px-12", style: { minHeight: "150px", padding: "26px 48px" } }, /* @__PURE__ */ React.createElement(
       "p",
       {
         "data-testid": "promo-text",
         style: {
           fontFamily: "Vazirmatn, sans-serif",
-          color: "#fff",
-          lineHeight: 1.8,
-          fontSize: "14px",
-          fontWeight: 800,
+          lineHeight: 1.9,
+          fontSize: "19px",
+          fontWeight: 900,
           textAlign: "center",
           whiteSpace: "pre-line",
-          display: "-webkit-box",
-          WebkitLineClamp: 2,
-          WebkitBoxOrient: "vertical",
-          overflow: "hidden",
-          textShadow: "0 1px 10px rgba(0,0,0,0.45)"
+          // طلایی برجسته: گرادیان فلزی + سایه‌ی عمق
+          background: "linear-gradient(180deg, #FFF6C8 0%, #F6D56A 32%, #C8921F 58%, #F9E08C 100%)",
+          WebkitBackgroundClip: "text",
+          backgroundClip: "text",
+          WebkitTextFillColor: "transparent",
+          filter: "drop-shadow(0 2px 0 #6b4a0c) drop-shadow(0 4px 8px rgba(0,0,0,0.65))"
         }
       },
       shown
@@ -10035,6 +10035,12 @@ function App() {
     loadPublicData();
   }, []);
   useEffect(() => {
+    const iv = setInterval(() => {
+      if (document.visibilityState === "visible") apiFetchMemberCount().then(setMemberCount);
+    }, 6e4);
+    return () => clearInterval(iv);
+  }, []);
+  useEffect(() => {
     var _a2, _b2;
     if (DEMO_MODE || (authUser == null ? void 0 : authUser.isAdmin)) return;
     let cid = "";
@@ -10047,21 +10053,39 @@ function App() {
     } catch {
       cid = String(Math.random()).slice(2) + Date.now();
     }
-    let active = true;
+    let inForeground = document.visibilityState === "visible";
+    const send = (path, withAuth) => fetch(`${API_BASE_URL}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...withAuth && authToken ? { Authorization: `Bearer ${authToken}` } : {} },
+      body: JSON.stringify({ clientId: cid }),
+      keepalive: true
+    }).catch(() => {
+    });
     const ping = () => {
-      if (!active || document.visibilityState !== "visible") return;
-      fetch(`${API_BASE_URL}/presence/ping`, { method: "POST", headers: { "Content-Type": "application/json", ...authToken ? { Authorization: `Bearer ${authToken}` } : {} }, body: JSON.stringify({ clientId: cid }), keepalive: true }).catch(() => {
-      });
+      if (inForeground) send("/presence/ping", true);
+    };
+    const leave = () => {
+      inForeground = false;
+      send("/presence/leave", false);
+    };
+    const onForeground = () => {
+      inForeground = true;
+      ping();
+    };
+    const onVis = () => {
+      if (document.visibilityState === "visible") onForeground();
+      else leave();
     };
     ping();
     const iv = setInterval(ping, 3e4);
-    document.addEventListener("visibilitychange", ping);
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("pagehide", leave);
     let stateHandle = null;
     try {
       const CapApp = (_b2 = (_a2 = window.Capacitor) == null ? void 0 : _a2.Plugins) == null ? void 0 : _b2.App;
       if (CapApp == null ? void 0 : CapApp.addListener) Promise.resolve(CapApp.addListener("appStateChange", (st) => {
-        active = Boolean(st == null ? void 0 : st.isActive);
-        if (active) ping();
+        if (st == null ? void 0 : st.isActive) onForeground();
+        else leave();
       })).then((h) => {
         stateHandle = h;
       }).catch(() => {
@@ -10071,7 +10095,8 @@ function App() {
     return () => {
       var _a3;
       clearInterval(iv);
-      document.removeEventListener("visibilitychange", ping);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("pagehide", leave);
       try {
         (_a3 = stateHandle == null ? void 0 : stateHandle.remove) == null ? void 0 : _a3.call(stateHandle);
       } catch {
