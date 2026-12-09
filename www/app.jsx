@@ -8168,7 +8168,7 @@ function HmBanners({ isAdmin, authToken, group = "top", auto = true }) {
   if (!items.length && !isAdmin) return null;
   const card = { flex: "0 0 100%", width: "100%", aspectRatio: "21 / 8", scrollSnapAlign: "start" };
   return (
-    <div className="mb-4" style={{ margin: "0 -20px 16px", padding: "12px 20px 12px", background: "#F3EEE6", backgroundImage: "repeating-linear-gradient(45deg, rgba(0,0,0,0.06) 0 2px, transparent 2px 12px), repeating-linear-gradient(-45deg, rgba(0,0,0,0.06) 0 2px, transparent 2px 12px)", borderTop: "1px solid #FFFFFF", borderBottom: "1px solid #FFFFFF" }}>
+    <div className="mb-4" style={{ margin: "0 -20px 16px", padding: "12px 20px 12px", background: "transparent" }}>
       <div ref={scrollRef} className="flex gap-3 overflow-x-auto" style={{ scrollSnapType: isAdmin || !auto ? "x mandatory" : "none", overflowX: isAdmin || !auto ? "auto" : "hidden", touchAction: isAdmin || !auto ? "pan-x pan-y" : "pan-y", scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}>
         {items.map((b) => (
           <div key={b.id} className="relative shrink-0 rounded-2xl overflow-hidden" style={{ ...card, background: "#2B2C30", border: "1px solid rgba(243,238,230,0.4)" }}>
@@ -8523,12 +8523,12 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
                       const soon = c.gated && !isAdmin && !chapterVisibility?.[c.key];
                       return (
                         <div key={c.key} className="relative shrink-0" style={{ width: "calc(100vw - 40px)", maxWidth: 420, scrollSnapAlign: "start" }}>
-                          <button onClick={soon ? undefined : () => onNavigate("curriculum-" + c.key)} className="relative block w-full active:scale-95 transition-transform" style={{ aspectRatio: "16 / 9", background: "transparent", border: "none", cursor: soon ? "default" : "pointer" }}>
+                          <button onClick={soon ? undefined : () => onNavigate("curriculum-" + c.key)} className="relative block w-full active:scale-95 transition-transform" style={{ aspectRatio: "16 / 9", background: "transparent", border: "none", borderRadius: 28, overflow: "hidden", cursor: soon ? "default" : "pointer" }}>
                             <img src={img} alt={titles(c.key)} draggable={false} className="absolute inset-0 w-full h-full object-contain" style={{ filter: "drop-shadow(0 8px 14px rgba(0,0,0,0.6))" }} />
                             <div className="absolute inset-0" style={{ background: "linear-gradient(to top, rgba(11,11,13,0.7) 0%, rgba(11,11,13,0.05) 45%, transparent 100%)" }} />
                             {soon && <div className="absolute inset-0" style={{ background: "rgba(0,0,0,0.55)" }} />}
-                            <div className="absolute top-3 right-3 w-6 h-6 border-t-2 border-r-2 rounded-tr-lg" style={{ borderColor: "#D91E2B" }} />
-                            <div className="absolute bottom-3 left-3 w-6 h-6 border-b-2 border-l-2 rounded-bl-lg" style={{ borderColor: "#F3EEE6" }} />
+                            <div className="absolute top-3 right-3 w-6 h-6 border-t-2 border-r-2 rounded-tr-2xl" style={{ borderColor: "#D91E2B" }} />
+                            <div className="absolute bottom-3 left-3 w-6 h-6 border-b-2 border-l-2 rounded-bl-2xl" style={{ borderColor: "#F3EEE6" }} />
                             <div className="absolute top-2.5 left-2.5 rounded-full px-2 py-0.5 text-[10px] font-black" style={{ fontFamily: "Oswald, sans-serif", background: c.color, color: "#0B0B0D" }}>{String(HM_CHAPTERS.indexOf(c) + 1).padStart(2, "0")}</div>
                             {soon && <div className="absolute inset-0 flex flex-col items-center justify-center gap-1"><span style={{ fontSize: 28 }}>🔒</span><span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", textShadow: "0 2px 8px #000" }} className="text-xl font-black">به‌زودی</span></div>}
                             {!soon && <div className="absolute bottom-0 inset-x-0" style={{ height: 4, background: "#505154" }}><div style={{ width: cp + "%", height: "100%", background: "linear-gradient(90deg,#1FA855,#3DE08A)" }} /></div>}
@@ -8578,12 +8578,12 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
                       const soon = c.gated && !isAdmin && !chapterVisibility?.[c.key];
                       return (
                         <div key={c.key} className="relative shrink-0" style={{ width: "calc(100vw - 40px)", maxWidth: 420, scrollSnapAlign: "start" }}>
-                          <button onClick={soon ? undefined : () => onNavigate("curriculum-" + c.key)} className="relative block w-full active:scale-95 transition-transform" style={{ aspectRatio: "16 / 9", background: "transparent", border: "none", cursor: soon ? "default" : "pointer" }}>
+                          <button onClick={soon ? undefined : () => onNavigate("curriculum-" + c.key)} className="relative block w-full active:scale-95 transition-transform" style={{ aspectRatio: "16 / 9", background: "transparent", border: "none", borderRadius: 28, overflow: "hidden", cursor: soon ? "default" : "pointer" }}>
                             <img src={img} alt={titles(c.key)} draggable={false} className="absolute inset-0 w-full h-full object-contain" style={{ filter: "drop-shadow(0 8px 14px rgba(0,0,0,0.6))" }} />
                             <div className="absolute inset-0" style={{ background: "linear-gradient(to top, rgba(11,11,13,0.7) 0%, rgba(11,11,13,0.05) 45%, transparent 100%)" }} />
                             {soon && <div className="absolute inset-0" style={{ background: "rgba(0,0,0,0.55)" }} />}
-                            <div className="absolute top-3 right-3 w-6 h-6 border-t-2 border-r-2 rounded-tr-lg" style={{ borderColor: "#D91E2B" }} />
-                            <div className="absolute bottom-3 left-3 w-6 h-6 border-b-2 border-l-2 rounded-bl-lg" style={{ borderColor: "#F3EEE6" }} />
+                            <div className="absolute top-3 right-3 w-6 h-6 border-t-2 border-r-2 rounded-tr-2xl" style={{ borderColor: "#D91E2B" }} />
+                            <div className="absolute bottom-3 left-3 w-6 h-6 border-b-2 border-l-2 rounded-bl-2xl" style={{ borderColor: "#F3EEE6" }} />
                             <div className="absolute top-2.5 left-2.5 rounded-full px-2 py-0.5 text-[10px] font-black" style={{ fontFamily: "Oswald, sans-serif", background: c.color, color: "#0B0B0D" }}>{String(HM_CHAPTERS.indexOf(c) + 1).padStart(2, "0")}</div>
                             {soon && <div className="absolute inset-0 flex flex-col items-center justify-center gap-1"><span style={{ fontSize: 28 }}>🔒</span><span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", textShadow: "0 2px 8px #000" }} className="text-xl font-black">به‌زودی</span></div>}
                             {!soon && <div className="absolute bottom-0 inset-x-0" style={{ height: 4, background: "#505154" }}><div style={{ width: cp + "%", height: "100%", background: "linear-gradient(90deg,#1FA855,#3DE08A)" }} /></div>}
