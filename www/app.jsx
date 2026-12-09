@@ -8265,11 +8265,16 @@ function HmHero({ lesson, chapterTitle, percent, onContinue }) {
 }
 function HmShortcuts({ items }) {
   return (
-    <div className="grid grid-cols-4 gap-2.5" style={{ margin: "0 -20px", padding: "8px 20px 4px", background: "#F3EEE6", backgroundImage: "repeating-linear-gradient(45deg, rgba(0,0,0,0.06) 0 2px, transparent 2px 12px), repeating-linear-gradient(-45deg, rgba(0,0,0,0.06) 0 2px, transparent 2px 12px)", borderTop: "1px solid #FFFFFF", borderBottom: "1px solid #FFFFFF" }}>
+    <div className="grid grid-cols-4 gap-2" style={{ margin: "0 -20px", padding: "8px 20px 4px", background: "transparent" }}>
       {items.map((it) => (
         <button key={it.key} onClick={it.onClick} className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform">
-          <img src={it.img} alt="" draggable={false} style={{ width: 64, height: 64, objectFit: "contain", filter: "drop-shadow(0 3px 5px rgba(0,0,0,0.35))" }} />
-          <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#17181A" }} className="text-[12.5px] font-black text-center leading-5">{it.label}</span>
+          <img src={it.img} alt="" draggable={false} style={{ width: 64, height: 64, objectFit: "contain", filter: "drop-shadow(0 4px 8px rgba(0,0,0,0.55))" }} />
+          <span
+            style={{ fontFamily: "Vazirmatn, sans-serif", background: "linear-gradient(180deg, #FFFFFF 0%, #DDE3EA 38%, #8A94A0 62%, #F4F7FA 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent", filter: "drop-shadow(0 1px 4px rgba(0,0,0,0.7))" }}
+            className="text-[13px] font-black text-center leading-5 whitespace-nowrap"
+          >
+            {it.label}
+          </span>
         </button>
       ))}
     </div>
@@ -8500,10 +8505,10 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
 
                 <div className="mt-5">
                   <HmShortcuts items={[
-                    { key: "journey", label: tr("مسیر پیشرفت من"), img: "assets/sc-journey.webp", onClick: () => onNavigate("journey") },
-                    { key: "programs", label: tr("برنامه‌های تخصصی"), img: "assets/sc-programs.webp", onClick: () => onNavigate("programs") },
-                    { key: "timer", label: tr("تایمر تمرین"), img: "assets/sc-timer.webp", onClick: () => onNavigate("timer") },
-                    { key: "boxsci", label: tr("علوم ضروری بوکس"), img: "assets/sc-boxsci.webp", onClick: () => onNavigate("boxsci") },
+                    { key: "boxsci", label: tr("علوم بوکس"), img: "assets/sc-boxsci.webp", onClick: () => onNavigate("boxsci") },
+                    { key: "timer", label: tr("تایمر"), img: "assets/sc-timer.webp", onClick: () => onNavigate("timer") },
+                    { key: "programs", label: tr("برنامه من"), img: "assets/sc-programs.webp", onClick: () => onNavigate("programs") },
+                    { key: "journey", label: tr("مسیر من"), img: "assets/sc-journey.webp", onClick: () => onNavigate("journey") },
                   ]} />
                 </div>
 
@@ -8518,8 +8523,8 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
                       const soon = c.gated && !isAdmin && !chapterVisibility?.[c.key];
                       return (
                         <div key={c.key} className="relative shrink-0" style={{ width: "calc(100vw - 40px)", maxWidth: 420, scrollSnapAlign: "start" }}>
-                          <button onClick={soon ? undefined : () => onNavigate("curriculum-" + c.key)} className="relative block w-full rounded-2xl overflow-hidden border active:scale-95 transition-transform" style={{ aspectRatio: "16 / 9", background: "#141317", borderColor: `${c.color}99`, cursor: soon ? "default" : "pointer" }}>
-                            <img src={img} alt={titles(c.key)} draggable={false} className="absolute inset-0 w-full h-full object-contain" />
+                          <button onClick={soon ? undefined : () => onNavigate("curriculum-" + c.key)} className="relative block w-full active:scale-95 transition-transform" style={{ aspectRatio: "16 / 9", background: "transparent", border: "none", cursor: soon ? "default" : "pointer" }}>
+                            <img src={img} alt={titles(c.key)} draggable={false} className="absolute inset-0 w-full h-full object-contain" style={{ filter: "drop-shadow(0 8px 14px rgba(0,0,0,0.6))" }} />
                             <div className="absolute inset-0" style={{ background: "linear-gradient(to top, rgba(11,11,13,0.7) 0%, rgba(11,11,13,0.05) 45%, transparent 100%)" }} />
                             {soon && <div className="absolute inset-0" style={{ background: "rgba(0,0,0,0.55)" }} />}
                             <div className="absolute top-3 right-3 w-6 h-6 border-t-2 border-r-2 rounded-tr-lg" style={{ borderColor: "#D91E2B" }} />
@@ -8549,8 +8554,8 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
                       const open = isAdmin || PG_FREE.includes(c.id) || plan === "silver";
                       return (
                         <div key={c.id} className="shrink-0 flex flex-col items-center gap-2" style={{ width: 232, scrollSnapAlign: "start" }}>
-                        <button onClick={() => onOpenProgramCat?.(c.id)} className="relative w-full rounded-2xl flex items-center justify-center active:scale-95 transition-transform" style={{ height: 276, background: "#2B2C30", border: `1px solid ${c.color}`, boxShadow: `0 0 16px ${c.color}44` }}>
-                          {c.img ? <img src={c.img} alt="" draggable={false} style={{ height: 256, width: "92%", objectFit: "contain", filter: `drop-shadow(0 4px 10px ${c.color}77)` }} /> : <span style={{ fontSize: 140, height: 256, display: "flex", alignItems: "center" }}>{c.icon}</span>}
+                        <button onClick={() => onOpenProgramCat?.(c.id)} className="relative w-full flex items-center justify-center active:scale-95 transition-transform" style={{ height: 276, background: "transparent", border: "none" }}>
+                          {c.img ? <img src={c.img} alt="" draggable={false} style={{ height: 256, width: "92%", objectFit: "contain", filter: `drop-shadow(0 8px 16px ${c.color}66) drop-shadow(0 6px 12px rgba(0,0,0,0.55))` }} /> : <span style={{ fontSize: 140, height: 256, display: "flex", alignItems: "center" }}>{c.icon}</span>}
                           {!open && <span className="absolute top-2 left-2 text-sm">🔒</span>}
                           {PG_FREE.includes(c.id) && !isAdmin && plan !== "silver" && <span className="absolute top-2 left-2 rounded-full px-1.5 py-0.5 text-[8px] font-black" style={{ fontFamily: "Vazirmatn, sans-serif", background: "#4DA3FF", color: "#0B0B0D" }}>رایگان</span>}
                         </button>
@@ -8573,8 +8578,8 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
                       const soon = c.gated && !isAdmin && !chapterVisibility?.[c.key];
                       return (
                         <div key={c.key} className="relative shrink-0" style={{ width: "calc(100vw - 40px)", maxWidth: 420, scrollSnapAlign: "start" }}>
-                          <button onClick={soon ? undefined : () => onNavigate("curriculum-" + c.key)} className="relative block w-full rounded-2xl overflow-hidden border active:scale-95 transition-transform" style={{ aspectRatio: "16 / 9", background: "#141317", borderColor: `${c.color}99`, cursor: soon ? "default" : "pointer" }}>
-                            <img src={img} alt={titles(c.key)} draggable={false} className="absolute inset-0 w-full h-full object-contain" />
+                          <button onClick={soon ? undefined : () => onNavigate("curriculum-" + c.key)} className="relative block w-full active:scale-95 transition-transform" style={{ aspectRatio: "16 / 9", background: "transparent", border: "none", cursor: soon ? "default" : "pointer" }}>
+                            <img src={img} alt={titles(c.key)} draggable={false} className="absolute inset-0 w-full h-full object-contain" style={{ filter: "drop-shadow(0 8px 14px rgba(0,0,0,0.6))" }} />
                             <div className="absolute inset-0" style={{ background: "linear-gradient(to top, rgba(11,11,13,0.7) 0%, rgba(11,11,13,0.05) 45%, transparent 100%)" }} />
                             {soon && <div className="absolute inset-0" style={{ background: "rgba(0,0,0,0.55)" }} />}
                             <div className="absolute top-3 right-3 w-6 h-6 border-t-2 border-r-2 rounded-tr-lg" style={{ borderColor: "#D91E2B" }} />
@@ -11398,7 +11403,7 @@ function BottomTabs({ active, onNavigate }) {
       dir={APP_DIR}
     >
       {tab("profile", "assets/nav-profile.webp", tr("پنل حساب کاربری"), false)}
-      {tab("home", "assets/nav-home.webp", "home", true)}
+      {tab("home", "assets/nav-home-silver.webp", "home", true)}
       {tab("subscription", "assets/nav-sub.webp", tr("اشتراک"), false)}
     </div>
   );
