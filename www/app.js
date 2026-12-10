@@ -185,9 +185,10 @@ const ARENA_BG_2 = "assets/arena-bg-2.jpg";
 const ARENA_BG_3 = "assets/arena-bg-3.jpg";
 const ARENA_BG_4 = "assets/arena-bg-4.jpg";
 const ARENA_BG_5 = "assets/arena-bg-5.jpg";
+const HOME_BG_SRC = "assets/home-bg.jpg";
 function getScreenBackground(step) {
   if (step === "splash" || step === "signup" || step === "otp") return ARENA_BG_1;
-  if (step === "home") return ARENA_BG_2;
+  if (step === "home") return HOME_BG_SRC;
   if ((step == null ? void 0 : step.startsWith("curriculum-")) || step === "lesson") return ARENA_BG_3;
   if (step === "subscription") return ARENA_BG_4;
   return ARENA_BG_5;
@@ -1449,7 +1450,7 @@ function NetworkBanner() {
     /* @__PURE__ */ React.createElement("div", { className: "flex flex-col items-center text-center" }, /* @__PURE__ */ React.createElement("span", null, view.text), view.sub && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 10, opacity: 0.8 } }, view.sub))
   );
 }
-function PhoneMock({ children, bgImage, pencil }) {
+function PhoneMock({ children, bgImage, pencil, fullBg }) {
   return /* @__PURE__ */ React.createElement("div", { className: "relative w-full h-full overflow-hidden flex flex-col", style: { background: pencil ? "#050506" : "#0B0B0D" } }, bgImage && !pencil && /* @__PURE__ */ React.createElement(
     "div",
     {
@@ -1458,7 +1459,7 @@ function PhoneMock({ children, bgImage, pencil }) {
         backgroundImage: `url(${bgImage})`,
         backgroundSize: "cover",
         backgroundPosition: "center",
-        opacity: 0.2,
+        opacity: fullBg ? 1 : 0.2,
         zIndex: 0,
         pointerEvents: "none"
       }
@@ -7189,7 +7190,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
       style: { width: "32px", height: "32px", background: "#F3EEE6", border: "1px solid #F3EEE6" }
     },
     /* @__PURE__ */ React.createElement(MenuIcon, { className: "w-4 h-4", style: { color: "#0B0B0D" } })
-  )), /* @__PURE__ */ React.createElement("div", { className: "flex-1 min-w-0 flex items-center justify-center" }, /* @__PURE__ */ React.createElement("img", { src: "assets/naseri-title.webp", alt: "Naseri Boxing Academy", draggable: false, style: { height: 46, width: "auto", maxWidth: "100%", objectFit: "contain", filter: "drop-shadow(0 2px 8px rgba(255,170,40,0.25))" } })), /* @__PURE__ */ React.createElement("div", { className: "w-12 flex items-center justify-end shrink-0" }, /* @__PURE__ */ React.createElement("img", { src: SPLASH_LOGO_SRC, alt: "NASERI", className: "w-12 h-12 object-contain" }))), /* @__PURE__ */ React.createElement(RopeDivider, null), isGuest && /* @__PURE__ */ React.createElement(
+  )), /* @__PURE__ */ React.createElement("div", { className: "flex-1 min-w-0 flex items-center justify-center" }, /* @__PURE__ */ React.createElement("img", { src: "assets/naseri-logo-text.webp", alt: "Naseri Boxing Academy", draggable: false, style: { height: 56, width: "auto", maxWidth: "100%", objectFit: "contain", filter: "drop-shadow(0 2px 10px rgba(217,30,43,0.35))" } })), /* @__PURE__ */ React.createElement("div", { className: "w-12 flex items-center justify-end shrink-0" }, /* @__PURE__ */ React.createElement("img", { src: SPLASH_LOGO_SRC, alt: "NASERI", className: "w-12 h-12 object-contain" }))), /* @__PURE__ */ React.createElement(RopeDivider, null), isGuest && /* @__PURE__ */ React.createElement(
     "button",
     {
       onClick: onGuestLogin,
@@ -10729,7 +10730,7 @@ function App() {
           }
         `),
     /* @__PURE__ */ React.createElement(IosInstallHint, null),
-    /* @__PURE__ */ React.createElement(PhoneMock, { bgImage: getScreenBackground(step), pencil: !(step === "subscription" || step === "profile" || step === "lesson" || typeof step === "string" && step.startsWith("curriculum-")) }, /* @__PURE__ */ React.createElement(TopNotch, null), /* @__PURE__ */ React.createElement(NetworkBanner, null), bootGate === "offline" ? /* @__PURE__ */ React.createElement(OfflineGateScreen, { checking: gateChecking, onRetry: () => runBootCheck(true) }) : bootGate === "checking" ? /* @__PURE__ */ React.createElement("div", { className: "flex-1", style: { background: "#0B0B0D" } }) : /* @__PURE__ */ React.createElement("div", { key: step, className: "screen-enter flex-1 flex flex-col min-h-0" }, step === "splash" && /* @__PURE__ */ React.createElement(SplashScreen, { loading: !sessionChecked, onStart: () => setStep("signup") }), step === "signup" && !legacyAuth && /* @__PURE__ */ React.createElement(PasswordAuthFlow, { deviceId, onSuccess: handleAuthSuccess, onUseLegacy: handleUseLegacyAuth, onGuest: handleGuestLogin }), step === "signup" && legacyAuth && /* @__PURE__ */ React.createElement(
+    /* @__PURE__ */ React.createElement(PhoneMock, { bgImage: getScreenBackground(step), fullBg: step === "home", pencil: !(step === "home" || step === "subscription" || step === "profile" || step === "lesson" || typeof step === "string" && step.startsWith("curriculum-")) }, /* @__PURE__ */ React.createElement(TopNotch, null), /* @__PURE__ */ React.createElement(NetworkBanner, null), bootGate === "offline" ? /* @__PURE__ */ React.createElement(OfflineGateScreen, { checking: gateChecking, onRetry: () => runBootCheck(true) }) : bootGate === "checking" ? /* @__PURE__ */ React.createElement("div", { className: "flex-1", style: { background: "#0B0B0D" } }) : /* @__PURE__ */ React.createElement("div", { key: step, className: "screen-enter flex-1 flex flex-col min-h-0" }, step === "splash" && /* @__PURE__ */ React.createElement(SplashScreen, { loading: !sessionChecked, onStart: () => setStep("signup") }), step === "signup" && !legacyAuth && /* @__PURE__ */ React.createElement(PasswordAuthFlow, { deviceId, onSuccess: handleAuthSuccess, onUseLegacy: handleUseLegacyAuth, onGuest: handleGuestLogin }), step === "signup" && legacyAuth && /* @__PURE__ */ React.createElement(
       SignupScreen,
       {
         contact,

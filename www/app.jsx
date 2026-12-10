@@ -216,9 +216,10 @@ const ARENA_BG_4 = "assets/arena-bg-4.jpg";
 const ARENA_BG_5 = "assets/arena-bg-5.jpg";
 
 // بر اساس اسم صفحه، یکی از عکس‌های رینگ رو برای پس‌زمینه انتخاب می‌کنه - برای تنوع بین بخش‌های مختلف اپ
+const HOME_BG_SRC = "assets/home-bg.jpg"; // پس‌زمینه‌ی قرمز-مشکی صفحه‌ی هوم
 function getScreenBackground(step) {
   if (step === "splash" || step === "signup" || step === "otp") return ARENA_BG_1;
-  if (step === "home") return ARENA_BG_2;
+  if (step === "home") return HOME_BG_SRC;
   if (step?.startsWith("curriculum-") || step === "lesson") return ARENA_BG_3;
   if (step === "subscription") return ARENA_BG_4;
   return ARENA_BG_5; // پروفایل، صفحات اطلاعاتی، پشتیبانی، پنل ادمین و بقیه
@@ -1659,7 +1660,7 @@ function NetworkBanner() {
   );
 }
 
-function PhoneMock({ children, bgImage, pencil }) {
+function PhoneMock({ children, bgImage, pencil, fullBg }) {
   return (
     <div className="relative w-full h-full overflow-hidden flex flex-col" style={{ background: pencil ? "#050506" : "#0B0B0D" }}>
       {/* تکسچر پس‌زمینه‌ی رینگ بوکس - پشت همه‌ی محتوا، روی باکس‌ها و عکس‌های فصل‌ها اصلاً تاثیری نداره */}
@@ -1670,7 +1671,7 @@ function PhoneMock({ children, bgImage, pencil }) {
             backgroundImage: `url(${bgImage})`,
             backgroundSize: "cover",
             backgroundPosition: "center",
-            opacity: 0.2,
+            opacity: fullBg ? 1 : 0.2,
             zIndex: 0,
             pointerEvents: "none",
           }}
@@ -8465,7 +8466,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
           </div>
           {/* عنوان وسط صفحه‌ی هوم؛ اگه صفحه خیلی باریک بود خودش به دو خط می‌شکنه (Naseri / Boxing Academy) */}
           <div className="flex-1 min-w-0 flex items-center justify-center">
-            <img src="assets/naseri-title.webp" alt="Naseri Boxing Academy" draggable={false} style={{ height: 46, width: "auto", maxWidth: "100%", objectFit: "contain", filter: "drop-shadow(0 2px 8px rgba(255,170,40,0.25))" }} />
+            <img src="assets/naseri-logo-text.webp" alt="Naseri Boxing Academy" draggable={false} style={{ height: 56, width: "auto", maxWidth: "100%", objectFit: "contain", filter: "drop-shadow(0 2px 10px rgba(217,30,43,0.35))" }} />
           </div>
           <div className="w-12 flex items-center justify-end shrink-0">
             <img src={SPLASH_LOGO_SRC} alt="NASERI" className="w-12 h-12 object-contain" />
@@ -12703,7 +12704,7 @@ function App() {
           }
         `}</style>
         <IosInstallHint />
-        <PhoneMock bgImage={getScreenBackground(step)} pencil={!(step === "subscription" || step === "profile" || step === "lesson" || (typeof step === "string" && step.startsWith("curriculum-")))}>
+        <PhoneMock bgImage={getScreenBackground(step)} fullBg={step === "home"} pencil={!(step === "home" || step === "subscription" || step === "profile" || step === "lesson" || (typeof step === "string" && step.startsWith("curriculum-")))}>
           <TopNotch />
           <NetworkBanner />
           {bootGate === "offline" ? (
