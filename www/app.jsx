@@ -10908,7 +10908,7 @@ function PromoBanner({ text, isAdmin, onSave }) {
       className="relative w-full rounded-2xl overflow-hidden mb-4"
       style={{
         // پس‌زمینه‌ی نوک‌مدادی: خاکستریِ گرافیتی با بافت خط‌های مورب ریز
-        background: "repeating-linear-gradient(135deg, rgba(255,255,255,0.045) 0 2px, transparent 2px 7px), linear-gradient(160deg, #5a5e66 0%, #3d4046 42%, #2b2d31 100%)",
+        background: "transparent",
         border: "1.5px solid #8b8f98",
         boxShadow: "0 8px 22px rgba(0,0,0,0.5), 0 0 22px rgba(242,207,94,0.22), inset 0 1px 0 rgba(255,255,255,0.25), inset 0 -10px 24px rgba(0,0,0,0.35)",
       }}
@@ -11280,7 +11280,7 @@ function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, 
         <h1 style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-xl font-black mb-3">
           {badgeLabel}
         </h1>
-        <div style={{ alignSelf: "stretch", margin: "4px -20px 12px", padding: "12px 20px", background: "#F3EEE6", backgroundImage: "repeating-linear-gradient(45deg, rgba(0,0,0,0.06) 0 2px, transparent 2px 12px), repeating-linear-gradient(-45deg, rgba(0,0,0,0.06) 0 2px, transparent 2px 12px)", borderTop: "1px solid #FFFFFF", borderBottom: "1px solid #FFFFFF" }}>
+        <div style={{ alignSelf: "stretch", margin: "4px -20px 12px", padding: "12px 20px", background: "transparent" }}>
           <PromoBanner text={promoText} isAdmin={isAdmin} onSave={onSavePromoText} />
         </div>
         <p style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", maxWidth: "280px" }} className="text-xs leading-6">
