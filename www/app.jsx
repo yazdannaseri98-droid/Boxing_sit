@@ -8534,7 +8534,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
                             {!soon && <div className="absolute bottom-0 inset-x-0" style={{ height: 4, background: "#505154" }}><div style={{ width: cp + "%", height: "100%", background: "linear-gradient(90deg,#1FA855,#3DE08A)" }} /></div>}
                           </button>
                           <div className="flex flex-col items-center mt-2 gap-0.5 text-center">
-                            <h3 style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-base font-black">{titles(c.key)}</h3>
+                            {CHAPTER_LABEL_IMG[c.key] ? <img src={CHAPTER_LABEL_IMG[c.key]} alt={titles(c.key)} draggable={false} style={{ height: 32, width: "auto" }} /> : <h3 style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-base font-black">{titles(c.key)}</h3>}
                             <span style={{ fontFamily: "Vazirmatn, sans-serif", color: soon ? "#D0CCC4" : "#8CC4FF" }} className="text-[11px] font-black">{soon ? "" : `${d} از ${real.length} جلسه`}</span>
                           </div>
                           {isAdmin && c.gated && (
@@ -8914,6 +8914,8 @@ const CURRICULUM_FOCUS = Array.from({ length: 30 }, (_, i) => ({
 const HIGHLIGHT_YELLOW = new Set([30]);
 
 // عنوان پیش‌فرض فصل‌ها (اگه ادمین از توی اپ عوضش نکرده باشه همین‌ها نشون داده می‌شن)
+// برچسب‌های تصویری فصل‌های دوره A (به‌جای اسم متنی زیر پوستر)
+const CHAPTER_LABEL_IMG = { basic: "assets/ch-label-basic.webp", advanced: "assets/ch-label-punch.webp", extra: "assets/ch-label-footwork.webp" };
 const DEFAULT_CHAPTER_TITLES = {
   basic: tr("آموزش پایه گارد"),
   advanced: tr("آموزش ضربات"),
