@@ -221,6 +221,7 @@ function getScreenBackground(step) {
   if (step === "splash" || step === "signup" || step === "otp") return ARENA_BG_1;
   if (step?.startsWith("curriculum-") || step === "lesson") return ARENA_BG_3;
   if (step === "subscription") return ARENA_BG_4;
+  if (step === "home") return HOME_BG_SRC; // صفحه‌ی هوم: همان پس‌زمینه‌ی اختصاصی هوم (بالای صفحه هم همین عکس است)
   return ARENA_BG_5; // پروفایل، صفحات اطلاعاتی، پشتیبانی، پنل ادمین و بقیه
 }
 const SPLASH_LOGO_SRC = "assets/logo.png";
@@ -8451,7 +8452,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
           </div>
         </div>
       )}
-      <div className="flex-1 overflow-y-auto px-5 pt-3 pb-6" dir={APP_DIR} style={{ backgroundColor: "#0B0B0D", backgroundImage: `url(${HOME_BG_SRC})`, backgroundSize: "100% auto", backgroundRepeat: "no-repeat", backgroundPosition: "top center" }}>
+      <div className="flex-1 overflow-y-auto px-5 pt-3 pb-6" dir={APP_DIR}>
         <div className="flex items-center justify-between mb-1 gap-2">
           <div className="w-12 flex items-center shrink-0">
             <button
