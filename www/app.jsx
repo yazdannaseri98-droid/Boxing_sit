@@ -219,7 +219,6 @@ const ARENA_BG_5 = "assets/arena-bg-5.jpg";
 const HOME_BG_SRC = "assets/home-bg.jpg"; // پس‌زمینه‌ی قرمز-مشکی صفحه‌ی هوم
 function getScreenBackground(step) {
   if (step === "splash" || step === "signup" || step === "otp") return ARENA_BG_1;
-  if (step === "home") return HOME_BG_SRC;
   if (step?.startsWith("curriculum-") || step === "lesson") return ARENA_BG_3;
   if (step === "subscription") return ARENA_BG_4;
   return ARENA_BG_5; // پروفایل، صفحات اطلاعاتی، پشتیبانی، پنل ادمین و بقیه
@@ -1491,14 +1490,13 @@ async function apiCheckPlanStatus(token) {
 function useFonts() {
   useEffect(() => {
     // فونت‌ها داخل خود اپ هستن (موقع ساخت APK گذاشته می‌شن)؛ دیگه از گوگل نمی‌گیریم
-    if (window.__LOCAL_FONTS__) return;
     if (document.getElementById(FONT_LINK_ID)) return;
-    const link = document.createElement("link");
-    link.id = FONT_LINK_ID;
-    link.rel = "stylesheet";
-    link.href =
-      "https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;900&family=Oswald:wght@500;600;700&family=Bebas+Neue&display=swap";
-    document.head.appendChild(link);
+    // فونت وزیرمتن از فایل‌های داخل خود اپ (assets/fonts) بارگذاری می‌شه؛ دیگه از گوگل نمی‌گیریم
+    const st = document.createElement("style");
+    st.id = FONT_LINK_ID;
+    const faces = [[100, "Thin"], [200, "ExtraLight"], [300, "Light"], [400, "Regular"], [500, "Medium"], [600, "SemiBold"], [700, "Bold"], [800, "ExtraBold"], [900, "Black"]];
+    st.textContent = faces.map(([w, n]) => `@font-face{font-family:"Vazirmatn";font-style:normal;font-weight:${w};font-display:swap;src:url("assets/fonts/Vazirmatn-${n}.ttf") format("truetype");}`).join("\n") + "\nhtml,body,button,input,textarea,select{font-family:Vazirmatn,sans-serif;}";
+    document.head.appendChild(st);
   }, []);
 }
 
@@ -1859,7 +1857,7 @@ function AuthPhoneField({ value, onChange, onEnter, hasError, autoFocus }) {
       className="flex items-center rounded-xl px-4 py-3.5 border"
       style={{ background: "#17161A", borderColor: hasError ? "#D91E2B" : "#2a292e" }}
     >
-      <span style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6", marginInlineEnd: "0.75rem" }} className="text-sm font-semibold">
+      <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", marginInlineEnd: "0.75rem" }} className="text-sm font-semibold">
         +98
       </span>
       <div className="w-px h-5" style={{ background: "#2a292e", marginInlineEnd: "0.75rem" }} />
@@ -1872,7 +1870,7 @@ function AuthPhoneField({ value, onChange, onEnter, hasError, autoFocus }) {
         value={value}
         onChange={(e) => onChange(toLatinDigits(e.target.value).replace(/[^\d\s]/g, ""))}
         onKeyDown={(e) => e.key === "Enter" && onEnter?.()}
-        style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6" }}
+        style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }}
         className="bg-transparent outline-none flex-1 text-base tracking-wider"
         dir="ltr"
       />
@@ -1898,7 +1896,7 @@ function AuthEmailField({ value, onChange, onEnter, hasError, autoFocus }) {
         value={value}
         onChange={(e) => onChange(e.target.value.replace(/\s/g, ""))}
         onKeyDown={(e) => e.key === "Enter" && onEnter?.()}
-        style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6" }}
+        style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }}
         className="bg-transparent outline-none flex-1 text-base min-w-0"
         dir="ltr"
         maxLength={254}
@@ -1941,7 +1939,7 @@ function AuthPasswordField({ value, onChange, onEnter, placeholder, autoComplete
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && onEnter?.()}
-        style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6" }}
+        style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }}
         className="bg-transparent outline-none flex-1 text-base tracking-wider min-w-0"
         dir="ltr"
         maxLength={64}
@@ -1990,7 +1988,7 @@ function AuthCodeInput({ digits, setDigits, hasError, onComplete }) {
           }}
           inputMode="numeric"
           style={{
-            fontFamily: "Oswald, sans-serif",
+            fontFamily: "Vazirmatn, sans-serif",
             background: "#17161A",
             borderColor: hasError ? "#D91E2B" : c ? "#D91E2B" : "#2a292e",
             color: "#F3EEE6",
@@ -2526,7 +2524,7 @@ function SignupScreen({ contact, setContact, method, setMethod, onSubmit, onUseP
       >
         {method === "phone" && (
           <>
-            <span style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6", marginInlineEnd: "0.75rem" }} className="text-sm font-semibold">
+            <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", marginInlineEnd: "0.75rem" }} className="text-sm font-semibold">
               +98
             </span>
             <div className="w-px h-5" style={{ background: "#2a292e", marginInlineEnd: "0.75rem" }} />
@@ -2543,7 +2541,7 @@ function SignupScreen({ contact, setContact, method, setMethod, onSubmit, onUseP
               method === "email" ? e.target.value.replace(/\s/g, "") : e.target.value.replace(/[^\d\s]/g, "")
             )
           }
-          style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6" }}
+          style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }}
           className="bg-transparent outline-none flex-1 text-base tracking-wider"
           dir="ltr"
         />
@@ -2691,7 +2689,7 @@ function OtpScreen({ contact, method, onVerify, code, setCode }) {
             inputMode="numeric"
             maxLength={1}
             style={{
-              fontFamily: "Oswald, sans-serif",
+              fontFamily: "Vazirmatn, sans-serif",
               background: "#17161A",
               borderColor: error ? "#D91E2B" : c ? "#D91E2B" : "#2a292e",
               color: "#F3EEE6",
@@ -2892,7 +2890,7 @@ function ProfileScreen({ sessionsCount, badgeUnlocked, progressPercent, practice
         <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-sm">
           {tr("پروفایل حرفه‌ای")}</span>
         <div className="flex items-center gap-1.5">
-          <span style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6" }} className="text-xs font-semibold tracking-wider">
+          <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-xs font-semibold tracking-wider">
             PRO
           </span>
           <div className="w-2 h-2 rounded-full" style={{ background: "#F3EEE6" }} />
@@ -2910,7 +2908,7 @@ function ProfileScreen({ sessionsCount, badgeUnlocked, progressPercent, practice
         >
           <div
             className="w-full h-full rounded-full flex items-center justify-center text-3xl font-black overflow-hidden"
-            style={{ background: "#17161A", color: "#F3EEE6", fontFamily: "Oswald, sans-serif" }}
+            style={{ background: "#17161A", color: "#F3EEE6", fontFamily: "Vazirmatn, sans-serif" }}
           >
             {profileImage ? (
               <img src={profileImage} alt={displayName} className="w-full h-full object-cover" />
@@ -2989,7 +2987,7 @@ function ProfileScreen({ sessionsCount, badgeUnlocked, progressPercent, practice
             key: "account",
             label: tr("شماره حساب"),
             value: (
-              <span dir="ltr" style={{ fontFamily: "Oswald, sans-serif", letterSpacing: "0.05em", color: "#F3EEE6" }}>
+              <span dir="ltr" style={{ fontFamily: "Vazirmatn, sans-serif", letterSpacing: "0.05em", color: "#F3EEE6" }}>
                 {accountContact || "—"}
               </span>
             ),
@@ -3031,7 +3029,7 @@ function ProfileScreen({ sessionsCount, badgeUnlocked, progressPercent, practice
             className="rounded-xl py-4 px-2 text-center"
             style={glowBox(c)}
           >
-            <div style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6" }} className="text-2xl font-bold mb-1">
+            <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-2xl font-bold mb-1">
               {s.value}
             </div>
             <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", fontSize: "11px", fontWeight: 700 }} className="leading-4">
@@ -3052,7 +3050,7 @@ function ProfileScreen({ sessionsCount, badgeUnlocked, progressPercent, practice
           <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-sm font-bold">
             {tr("سطح: {level}", { level: boxerLevel })}
           </span>
-          <span style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6" }} className="text-xs">
+          <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-xs">
             {progressPercent}%
           </span>
         </div>
@@ -3142,7 +3140,7 @@ function ProfileScreen({ sessionsCount, badgeUnlocked, progressPercent, practice
                 value={timeDraft}
                 onChange={(e) => setTimeDraft(e.target.value)}
                 style={{
-                  fontFamily: "Oswald, sans-serif",
+                  fontFamily: "Vazirmatn, sans-serif",
                   background: "#17161A",
                   color: "#F3EEE6",
                   border: "1px solid #2a292e",
@@ -3350,7 +3348,7 @@ function ComingSoonBox({ title, subtitle }) {
           }}
         />
         <span
-          style={{ fontFamily: "Oswald, sans-serif", color: "#3a393e", letterSpacing: "0.1em" }}
+          style={{ fontFamily: "Vazirmatn, sans-serif", color: "#3a393e", letterSpacing: "0.1em" }}
           className="relative text-sm font-bold"
         >
           {tr("به‌زودی")}</span>
@@ -3672,7 +3670,7 @@ function TimerStepper({ label, value, onChange, min, max, step, format }) {
       <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-sm font-bold">{label}</span>
       <div className="flex items-center gap-3" dir="ltr">
         <button onClick={dec} style={btn} aria-label="-">−</button>
-        <span style={{ fontFamily: '"Bebas Neue", Oswald, sans-serif', color: "#F3EEE6", fontSize: 26, minWidth: 64, textAlign: "center", letterSpacing: 1 }}>
+        <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", fontSize: 26, minWidth: 64, textAlign: "center", letterSpacing: 1 }}>
           {format ? format(value) : value}
         </span>
         <button onClick={inc} style={btn} aria-label="+">+</button>
@@ -3921,7 +3919,7 @@ function TimerScreen({ onBack }) {
           </div>
 
           <div className="rounded-2xl py-4 flex flex-col items-center" style={{ background: "#17161A", border: "1px solid #4DA3FF", boxShadow: "0 0 18px rgba(77,163,255,0.25)" }}>
-            <span style={{ fontFamily: '"Bebas Neue", Oswald, sans-serif', color: "#F3EEE6", fontSize: 56, letterSpacing: 2, lineHeight: 1 }} dir="ltr">{fmtClock(cfg.roundSec * 1000)}</span>
+            <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", fontSize: 56, letterSpacing: 2, lineHeight: 1 }} dir="ltr">{fmtClock(cfg.roundSec * 1000)}</span>
             <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-xs mt-1">
               {tr("{n} راند", { n: cfg.rounds })} · {tr("استراحت")} {fmtClock(cfg.restSec * 1000)}
             </span>
@@ -3981,7 +3979,7 @@ function TimerScreen({ onBack }) {
               ) : (
                 <span
                   style={{
-                    fontFamily: '"Bebas Neue", Oswald, Impact, sans-serif', color: loc && loc.seg.type === "round" && timeLeft <= 10000 ? "#FF5A64" : "#F3EEE6", fontSize: 92, lineHeight: 1, letterSpacing: 2,
+                    fontFamily: "Vazirmatn, sans-serif", color: loc && loc.seg.type === "round" && timeLeft <= 10000 ? "#FF5A64" : "#F3EEE6", fontSize: 92, lineHeight: 1, letterSpacing: 2,
                     textShadow: `0 0 18px ${color}88`,
                   }}
                 >
@@ -4459,7 +4457,7 @@ function ReminderScreen({ reminder, nextLesson, onSet, onDisable, onBack }) {
           value={time}
           onChange={(e) => setTime(e.target.value)}
           dir="ltr"
-          style={{ fontFamily: '"Bebas Neue", Oswald, sans-serif', fontSize: 56, letterSpacing: 2, color: "#F3EEE6", background: "transparent", border: "none", outline: "none", textAlign: "center", lineHeight: 1.1 }}
+          style={{ fontFamily: "Vazirmatn, sans-serif", fontSize: 56, letterSpacing: 2, color: "#F3EEE6", background: "transparent", border: "none", outline: "none", textAlign: "center", lineHeight: 1.1 }}
         />
         <span style={{ fontFamily: "Vazirmatn, sans-serif", color: enabled ? "#F3EEE6" : "#8A8790" }} className="text-xs font-bold mt-1">
           {enabled ? tr("یادآور برای ساعت {time} فعاله", { time: reminder.time }) : tr("یادآور خاموشه")}
@@ -4470,7 +4468,7 @@ function ReminderScreen({ reminder, nextLesson, onSet, onDisable, onBack }) {
               key={t}
               onClick={() => setTime(t)}
               className="rounded-full px-3 py-1.5 text-xs font-black"
-              style={{ fontFamily: "Oswald, sans-serif", background: time === t ? "#D91E2B" : "#17161A", color: time === t ? "#fff" : "#CFC9BF", border: time === t ? "1px solid #D91E2B" : "1px solid #3a3840" }}
+              style={{ fontFamily: "Vazirmatn, sans-serif", background: time === t ? "#D91E2B" : "#17161A", color: time === t ? "#fff" : "#CFC9BF", border: time === t ? "1px solid #D91E2B" : "1px solid #3a3840" }}
             >
               {t}
             </button>
@@ -4949,7 +4947,7 @@ function CoachHub({ chapterNames, counts, legacyCount, onOpen, onBack }) {
           >
             <div className="flex items-center gap-3">
               <div className="rounded-full flex items-center justify-center shrink-0" style={{ width: "34px", height: "34px", background: "#44292E" }}>
-                <span style={{ fontFamily: "Oswald, sans-serif", color: "#D91E2B" }} className="text-sm font-bold">{b.n.toLocaleString(NUM_LOCALE)}</span>
+                <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#D91E2B" }} className="text-sm font-bold">{b.n.toLocaleString(NUM_LOCALE)}</span>
               </div>
               <div className="flex-1">
                 <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-sm font-black block">{b.title}</span>
@@ -5142,7 +5140,7 @@ function ContentEditor({ kind, title, initial, onSave, onReset, onCancel }) {
           h(
             "div",
             { className: "flex items-center justify-between" },
-            h("span", { style: { fontFamily: "Oswald, sans-serif", color: "#D91E2B" }, className: "text-xs font-bold" }, i + 1),
+            h("span", { style: { fontFamily: "Vazirmatn, sans-serif", color: "#D91E2B" }, className: "text-xs font-bold" }, i + 1),
             h(
               "button",
               {
@@ -5274,7 +5272,7 @@ function AccordionScreen({ title, items, onBack, headerExtra }) {
                   className="rounded-full flex items-center justify-center shrink-0"
                   style={{ width: "26px", height: "26px", background: "#44292E" }}
                 >
-                  <span style={{ fontFamily: "Oswald, sans-serif", color: "#D91E2B" }} className="text-xs font-bold">
+                  <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#D91E2B" }} className="text-xs font-bold">
                     {i + 1}
                   </span>
                 </div>
@@ -5391,7 +5389,7 @@ function SupportChatScreen({ title, subtitle, messages, myRole, status, onSend, 
           {title}
         </h1>
         {subtitle && (
-          <p style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6", direction: "ltr" }} className="text-xs mt-1">
+          <p style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", direction: "ltr" }} className="text-xs mt-1">
             {subtitle}
           </p>
         )}
@@ -5574,7 +5572,7 @@ function SupportChatCard({ chat, showIdentifier, isAdmin, onOpen }) {
     >
       <div className="flex items-center justify-between gap-2 mb-1">
         {showIdentifier ? (
-          <span style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6", direction: "ltr" }} className="text-sm font-bold truncate">
+          <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", direction: "ltr" }} className="text-sm font-bold truncate">
             {chat.identifier}
           </span>
         ) : (
@@ -5760,7 +5758,7 @@ function AdminUsersScreen({ authToken, onBack }) {
         <h1 style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-lg font-black">
           {tr("لیست کاربران")}</h1>
         <span
-          style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6", background: "#424245" }}
+          style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", background: "#424245" }}
           className="text-xs font-bold rounded-full px-3 py-1"
         >
           {tr("{n} نفر", { n: total.toLocaleString("en-US") })}
@@ -5790,7 +5788,7 @@ function AdminUsersScreen({ authToken, onBack }) {
             >
               <div className="flex items-center justify-between mb-1">
                 <span
-                  style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6", direction: "ltr" }}
+                  style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", direction: "ltr" }}
                   className="text-sm font-bold"
                 >
                   {u.identifier}{u.name ? ` · ${u.name}` : ""}
@@ -5919,7 +5917,7 @@ function InfoScreen({ title, items, paragraph, onBack, headerExtra }) {
                     className="rounded-full flex items-center justify-center shrink-0"
                     style={{ width: "26px", height: "26px", background: "#44292E" }}
                   >
-                    <span style={{ fontFamily: "Oswald, sans-serif", color: "#D91E2B" }} className="text-xs font-bold">
+                    <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#D91E2B" }} className="text-xs font-bold">
                       {i + 1}
                     </span>
                   </div>
@@ -5962,7 +5960,7 @@ function AdminStatsRows({ stats }) {
               {r.hint}
             </span>
           </span>
-          <span style={{ fontFamily: "Oswald, sans-serif", color: r.color }} className="text-sm font-bold shrink-0">
+          <span style={{ fontFamily: "Vazirmatn, sans-serif", color: r.color }} className="text-sm font-bold shrink-0">
             {r.value == null ? "—" : Number(r.value).toLocaleString("en-US")}
           </span>
         </div>
@@ -6368,7 +6366,7 @@ function ProgramPlayer({ title, steps, onExit, extra, exVideos, onComplete }) {
             <div style={{ fontFamily: "Vazirmatn, sans-serif", color: col }} className="text-xs font-black mb-1">
               {mode === "done" ? "تمرین تموم شد 🎉" : mode === "idle" ? "آماده؟" : s.type === "prep" ? "آماده‌سازی" : s.type === "rest" ? "استراحت" : "تمرین"}
             </div>
-            <div style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6", textShadow: `0 0 18px ${col}88` }} className="text-5xl font-bold">{mode === "idle" ? fmtMMSS(steps[0].dur) : fmtMMSS(left)}</div>
+            <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", textShadow: `0 0 18px ${col}88` }} className="text-5xl font-bold">{mode === "idle" ? fmtMMSS(steps[0].dur) : fmtMMSS(left)}</div>
           </div>
         </div>
         {mode !== "idle" && mode !== "done" && (
@@ -6435,7 +6433,7 @@ function AmrapPlayer({ program, onExit, exVideos }) {
       {program.items.map((it, i) => (<div key={i}><ExerciseClip name={it} exVideos={exVideos} height={120} /><div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-sm leading-7">{it}</div></div>))}
       <div className="flex items-center justify-center gap-4 mt-3">
         <button onClick={() => setRounds((r) => Math.max(0, r - 1))} className="rounded-xl w-11 h-11 text-xl font-black" style={{ background: "#2a292e", color: "#F3EEE6" }}>−</button>
-        <div style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6" }} className="text-3xl font-bold w-24 text-center">{rounds}<span style={{ fontFamily: "Vazirmatn, sans-serif", fontSize: 12, color: "#F3EEE6" }}>{" دور"}</span></div>
+        <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-3xl font-bold w-24 text-center">{rounds}<span style={{ fontFamily: "Vazirmatn, sans-serif", fontSize: 12, color: "#F3EEE6" }}>{" دور"}</span></div>
         <button onClick={() => setRounds((r) => r + 1)} className="rounded-xl w-11 h-11 text-xl font-black" style={{ background: "#4DA3FF", color: "#0B0B0D" }}>+</button>
       </div>
     </div>
@@ -6483,7 +6481,7 @@ function ListWorkout({ program, onExit, exVideos, onComplete }) {
       </div>
       <div className="rounded-2xl p-4 text-center" style={{ background: "#17161A", border: "1px solid #4DA3FF", boxShadow: "0 0 14px rgba(77,163,255,0.3)" }}>
         <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#4DA3FF" }} className="text-xs font-black mb-1">{`تایمر استراحت بین ست‌ها (${restSec} ثانیه)`}</div>
-        <div style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6" }} className="text-4xl font-bold mb-2">{fmtMMSS(restLeft || restSec)}</div>
+        <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-4xl font-bold mb-2">{fmtMMSS(restLeft || restSec)}</div>
         {restLeft > 0 ? (
           <button onClick={() => setRestLeft(0)} className="rounded-xl px-6 py-2.5 text-sm font-bold" style={{ fontFamily: "Vazirmatn, sans-serif", background: "#2a292e", color: "#F3EEE6" }}>لغو</button>
         ) : (
@@ -7039,7 +7037,7 @@ function JourneyChartBox({ done, onOpen }) {
       <div className="grid grid-cols-4 gap-2 mb-3">
         {[[jrFa(st.days), "روز انجام‌شده", "#3DE08A"], [jrFa(st.medals), "مدال طلا", "#E8B33D"], [jrFa(st.streak), "روز پیاپی", "#D91E2B"], [jrFa(st.minutes), "دقیقه تمرین", "#4DA3FF"]].map(([v, l, c]) => (
           <div key={l} className="rounded-xl py-2 text-center" style={{ background: "#0B0B0D", border: `1px solid ${c}55` }}>
-            <div style={{ fontFamily: "Oswald, sans-serif", color: c }} className="text-lg font-bold leading-6">{v}</div>
+            <div style={{ fontFamily: "Vazirmatn, sans-serif", color: c }} className="text-lg font-bold leading-6">{v}</div>
             <div style={{ ...JR_FONT, color: "#F3EEE6" }} className="text-[9px]">{l}</div>
           </div>
         ))}
@@ -7230,7 +7228,7 @@ function JourneyScreen({ onBack, authToken, isGuest, isAdmin, plan, accountId, o
     return (
       <button key={i} onClick={() => openNode(nd)} className="rounded-full aspect-square flex flex-col items-center justify-center leading-none relative" style={{ background: dn ? "linear-gradient(135deg,#1FA855,#3DE08A)" : "#17161A", border: `2px solid ${dn ? "#3DE08A" : cur ? "#4DA3FF" : "#3a3940"}`, boxShadow: cur ? "0 0 12px #4DA3FFcc" : dn ? "0 0 8px #3DE08A66" : "none", color: dn ? "#06210f" : "#F3EEE6", opacity: lk ? 0.7 : 1 }}>
         <span style={{ ...JR_FONT, fontSize: 6.5, fontWeight: 800, whiteSpace: "nowrap" }}>{wd}</span>
-        <span style={{ fontFamily: "Oswald, sans-serif", fontSize: 12, fontWeight: 700, marginTop: 1 }}>{dn ? "✓" : jrFa(n)}</span>{lockBadge}
+        <span style={{ fontFamily: "Vazirmatn, sans-serif", fontSize: 12, fontWeight: 700, marginTop: 1 }}>{dn ? "✓" : jrFa(n)}</span>{lockBadge}
       </button>
     );
   };
@@ -7951,7 +7949,7 @@ function BsWeightsSvg() {
           <div className="flex-1 rounded-sm" style={{ height: 10, background: "#1b1b22" }}>
             <div style={{ width: (kg / max) * 100 + "%", height: "100%", borderRadius: 2, background: `linear-gradient(90deg,#1c6fd1,${i > 14 ? "#D91E2B" : "#4DA3FF"})` }} />
           </div>
-          <div style={{ width: 62, fontSize: 9, color: "#F3EEE6", fontFamily: "Oswald, sans-serif" }}>{i === 16 ? "200+ lb" : lb + " lb"} • {i === 16 ? "+90.7" : kg}</div>
+          <div style={{ width: 62, fontSize: 9, color: "#F3EEE6", fontFamily: "Vazirmatn, sans-serif" }}>{i === 16 ? "200+ lb" : lb + " lb"} • {i === 16 ? "+90.7" : kg}</div>
         </div>
       ))}
       <div style={{ ...BSF, color: "#F3EEE6", fontSize: 10 }} className="mt-2">سقف هر رده بر اساس پوند (lb) و کیلوگرم؛ برخی سازمان‌ها رده‌های اضافه (مثل بریج‌ر ۲۲۴ پوند) هم دارن.</div>
@@ -8258,7 +8256,7 @@ function HmHero({ lesson, chapterTitle, percent, onContinue }) {
       <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-base font-black leading-7 mb-2">{lesson ? lesson.title : "مسیر پیشرفت ۱۰۰ روزه"}</div>
       <div className="flex items-center gap-3">
         <div className="flex-1 rounded-full overflow-hidden" style={{ height: 5, background: "#5A5B60" }}><div style={{ width: percent + "%", height: "100%", background: "linear-gradient(90deg,#1FA855,#3DE08A)" }} /></div>
-        <span style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6" }} className="text-xs">{percent}%</span>
+        <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-xs">{percent}%</span>
         <span className="rounded-full flex items-center justify-center" style={{ width: 32, height: 32, background: "#D91E2B", color: "#fff", fontSize: 12 }}>▶</span>
       </div>
     </button>
@@ -8330,7 +8328,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
                     onChange={(e) => setCountDraft(e.target.value.replace(/[^\d]/g, ""))}
                     inputMode="numeric"
                     autoFocus
-                    style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6" }}
+                    style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }}
                     className="bg-transparent outline-none flex-1 text-sm"
                   />
                   <button
@@ -8364,7 +8362,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
                   </span>
                   <div className="flex flex-col items-end gap-0.5">
                     <div className="flex items-center gap-2">
-                      <span style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6" }} className="text-sm font-bold">
+                      <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-sm font-bold">
                         {Number(memberCount).toLocaleString("en-US")}
                       </span>
                       {isAdmin && (
@@ -8453,7 +8451,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
           </div>
         </div>
       )}
-      <div className="flex-1 overflow-y-auto px-5 pt-3 pb-6" dir={APP_DIR}>
+      <div className="flex-1 overflow-y-auto px-5 pt-3 pb-6" dir={APP_DIR} style={{ backgroundColor: "#0B0B0D", backgroundImage: `url(${HOME_BG_SRC})`, backgroundSize: "100% auto", backgroundRepeat: "no-repeat", backgroundPosition: "top center" }}>
         <div className="flex items-center justify-between mb-1 gap-2">
           <div className="w-12 flex items-center shrink-0">
             <button
@@ -8530,7 +8528,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
                             {soon && <div className="absolute inset-0" style={{ background: "rgba(0,0,0,0.55)" }} />}
                             <div className="absolute top-3 right-3 w-6 h-6 border-t-2 border-r-2 rounded-tr-2xl" style={{ borderColor: "#D91E2B" }} />
                             <div className="absolute bottom-3 left-3 w-6 h-6 border-b-2 border-l-2 rounded-bl-2xl" style={{ borderColor: "#F3EEE6" }} />
-                            <div className="absolute top-2.5 left-2.5 rounded-full px-2 py-0.5 text-[10px] font-black" style={{ fontFamily: "Oswald, sans-serif", background: c.color, color: "#0B0B0D" }}>{String(HM_CHAPTERS.indexOf(c) + 1).padStart(2, "0")}</div>
+                            <div className="absolute top-2.5 left-2.5 rounded-full px-2 py-0.5 text-[10px] font-black" style={{ fontFamily: "Vazirmatn, sans-serif", background: c.color, color: "#0B0B0D" }}>{String(HM_CHAPTERS.indexOf(c) + 1).padStart(2, "0")}</div>
                             {soon && <div className="absolute inset-0 flex flex-col items-center justify-center gap-1"><span style={{ fontSize: 28 }}>🔒</span><span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", textShadow: "0 2px 8px #000" }} className="text-xl font-black">به‌زودی</span></div>}
                             {!soon && <div className="absolute bottom-0 inset-x-0" style={{ height: 4, background: "#505154" }}><div style={{ width: cp + "%", height: "100%", background: "linear-gradient(90deg,#1FA855,#3DE08A)" }} /></div>}
                           </button>
@@ -8585,7 +8583,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
                             {soon && <div className="absolute inset-0" style={{ background: "rgba(0,0,0,0.55)" }} />}
                             <div className="absolute top-3 right-3 w-6 h-6 border-t-2 border-r-2 rounded-tr-2xl" style={{ borderColor: "#D91E2B" }} />
                             <div className="absolute bottom-3 left-3 w-6 h-6 border-b-2 border-l-2 rounded-bl-2xl" style={{ borderColor: "#F3EEE6" }} />
-                            <div className="absolute top-2.5 left-2.5 rounded-full px-2 py-0.5 text-[10px] font-black" style={{ fontFamily: "Oswald, sans-serif", background: c.color, color: "#0B0B0D" }}>{String(HM_CHAPTERS.indexOf(c) + 1).padStart(2, "0")}</div>
+                            <div className="absolute top-2.5 left-2.5 rounded-full px-2 py-0.5 text-[10px] font-black" style={{ fontFamily: "Vazirmatn, sans-serif", background: c.color, color: "#0B0B0D" }}>{String(HM_CHAPTERS.indexOf(c) + 1).padStart(2, "0")}</div>
                             {soon && <div className="absolute inset-0 flex flex-col items-center justify-center gap-1"><span style={{ fontSize: 28 }}>🔒</span><span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", textShadow: "0 2px 8px #000" }} className="text-xl font-black">به‌زودی</span></div>}
                             {!soon && <div className="absolute bottom-0 inset-x-0" style={{ height: 4, background: "#505154" }}><div style={{ width: cp + "%", height: "100%", background: "linear-gradient(90deg,#1FA855,#3DE08A)" }} /></div>}
                           </button>
@@ -8622,7 +8620,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
             dir={APP_DIR}
           >
             <div className="flex items-center justify-between mb-6">
-              <span style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6", letterSpacing: "0.1em" }} className="text-xs font-semibold">
+              <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", letterSpacing: "0.1em" }} className="text-xs font-semibold">
                 {tr("منو")}</span>
               <button onClick={() => setMenuOpen(false)}>
                 <CloseIcon className="w-5 h-5" style={{ color: "#F3EEE6" }} />
@@ -8651,7 +8649,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
                 <div data-testid="menu-account-name" style={{ fontFamily: "Vazirmatn, sans-serif", color: "#0B1F45" }} className="text-base font-black truncate">
                   {accountName || tr("نام کاربر")}
                 </div>
-                <div data-testid="menu-account-contact" dir="ltr" style={{ fontFamily: "Oswald, sans-serif", color: "#1D3F7A", letterSpacing: "0.05em", textAlign: "right" }} className="text-sm truncate">
+                <div data-testid="menu-account-contact" dir="ltr" style={{ fontFamily: "Vazirmatn, sans-serif", color: "#1D3F7A", letterSpacing: "0.05em", textAlign: "right" }} className="text-sm truncate">
                   {accountContact || ""}
                 </div>
               </div>
@@ -8761,7 +8759,7 @@ function TelegramLogo({ className }) {
 
 // بدون باکس: یه تیتر کوچیک و دو خط (آیکون + متن) که با لمس، جیمیل یا تلگرام باز می‌شه
 function ContactUs() {
-  const row = { fontFamily: "Oswald, sans-serif", color: "#F3EEE6", letterSpacing: "0.02em" };
+  const row = { fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", letterSpacing: "0.02em" };
   return (
     <div data-testid="contact-us" className="mt-4 mb-4 flex flex-col items-start text-right">
       <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-xs font-bold mb-2">
@@ -9071,7 +9069,7 @@ function SkipIcon({ className, forward }) {
           <path d="M3 3v5h5" />
         </>
       )}
-      <text x="12" y="15.5" textAnchor="middle" fontSize="8" fontWeight="700" fill="currentColor" stroke="none" fontFamily="Oswald, sans-serif">
+      <text x="12" y="15.5" textAnchor="middle" fontSize="8" fontWeight="700" fill="currentColor" stroke="none" fontFamily="Vazirmatn, sans-serif">
         10
       </text>
     </svg>
@@ -9945,7 +9943,7 @@ function VideoPlayer({ src, onComplete, onTick, storageScope, subKey, subVersion
                 revealControls();
               }}
               style={{
-                fontFamily: "Oswald, sans-serif",
+                fontFamily: "Vazirmatn, sans-serif",
                 fontSize: 12,
                 padding: "5px 18px",
                 color: s === speed ? "#F3EEE6" : "#DAD6CE",
@@ -10019,7 +10017,7 @@ function VideoPlayer({ src, onComplete, onTick, storageScope, subKey, subVersion
                   border: "1px solid #F3EEE6",
                   borderRadius: 6,
                   padding: "2px 7px",
-                  fontFamily: "Oswald, sans-serif",
+                  fontFamily: "Vazirmatn, sans-serif",
                   fontSize: 11,
                   color: "#F3EEE6",
                   whiteSpace: "nowrap",
@@ -10036,7 +10034,7 @@ function VideoPlayer({ src, onComplete, onTick, storageScope, subKey, subVersion
             <button onClick={toggleMute} aria-label={muted ? tr("پخش صدا") : tr("بی‌صدا")} style={{ padding: 4, color: "#F3EEE6" }}>
               <MuteIcon className="w-5 h-5" muted={muted} style={{ color: "#F3EEE6" }} />
             </button>
-            <span style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6", fontSize: 11 }}>
+            <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", fontSize: 11 }}>
               {formatTime(displayTime)} / {formatTime(duration)}
             </span>
           </div>
@@ -10062,7 +10060,7 @@ function VideoPlayer({ src, onComplete, onTick, storageScope, subKey, subVersion
               }}
               aria-label={tr("سرعت پخش")}
               style={{
-                fontFamily: "Oswald, sans-serif",
+                fontFamily: "Vazirmatn, sans-serif",
                 fontSize: 12,
                 fontWeight: 700,
                 color: speed === 1 ? "#F3EEE6" : "#F3EEE6",
@@ -10271,7 +10269,7 @@ function LessonScreen({ item, videoSrc, curriculumKey, isAdmin, authToken, accou
         >
           <span
             style={{
-              fontFamily: "Oswald, sans-serif",
+              fontFamily: "Vazirmatn, sans-serif",
               color: isHi ? "#0B0B0D" : "#F3EEE6",
               fontSize: "11px",
             }}
@@ -10343,7 +10341,7 @@ function LessonScreen({ item, videoSrc, curriculumKey, isAdmin, authToken, accou
           className="relative w-full rounded-xl flex flex-col items-center justify-center gap-3 border"
           style={{ aspectRatio: "16 / 9", background: "#141317", borderColor: "#2a292e" }}
         >
-          <span style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6" }} className="text-lg font-bold">
+          <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-lg font-bold">
             {progress}%
           </span>
           <div className="w-2/3 rounded-full overflow-hidden" style={{ height: "5px", background: "#2a292e" }}>
@@ -10541,7 +10539,7 @@ function LessonScreen({ item, videoSrc, curriculumKey, isAdmin, authToken, accou
                 onChange={(e) => setCustomLangCode(e.target.value.slice(0, 12))}
                 placeholder={tr("کد زبان (مثلاً es یا pt-br)")}
                 dir="ltr"
-                style={{ fontFamily: "Oswald, sans-serif", background: "#0B0B0D", color: "#F3EEE6", border: "1px solid #2a292e" }}
+                style={{ fontFamily: "Vazirmatn, sans-serif", background: "#0B0B0D", color: "#F3EEE6", border: "1px solid #2a292e" }}
                 className="w-full rounded-lg px-3 py-1.5 text-xs outline-none mt-2"
               />
             )}
@@ -10671,7 +10669,7 @@ function CurriculumScreen({ title, items, onBack, onSelect, hasVideo, plan, onLo
           <div className="mb-4 rounded-2xl px-4 py-3" style={{ background: "linear-gradient(160deg, #23252B 0%, #17181C 100%)", border: "1px solid #34363d", boxShadow: "0 6px 18px rgba(0,0,0,0.35)" }}>
             <div className="flex items-center justify-between mb-2">
               <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-xs font-bold">{tr("{a} از {b} جلسه تکمیل شد", { a: doneCount, b: total })}</span>
-              <span style={{ fontFamily: "Oswald, sans-serif", color: "#F2CF5E" }} className="text-sm font-bold">{pct}%</span>
+              <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F2CF5E" }} className="text-sm font-bold">{pct}%</span>
             </div>
             <div className="w-full rounded-full overflow-hidden" style={{ background: "#0E0F12", height: "7px" }}>
               <div style={{ width: `${pct}%`, height: "100%", borderRadius: 999, background: "linear-gradient(90deg, #2FD27A, #8FF0B8)", boxShadow: "0 0 10px rgba(47,210,122,0.6)", transition: "width .5s" }} />
@@ -10708,7 +10706,7 @@ function CurriculumScreen({ title, items, onBack, onSelect, hasVideo, plan, onLo
                 <img src={SPLASH_LOGO_SRC} alt="" draggable={false} className="absolute pointer-events-none" style={{ left: "46%", top: "50%", height: "110%", width: "auto", transform: "translate(-50%, -50%)", opacity: 0.07 }} />
                 <div className="absolute pointer-events-none" style={{ top: 10, bottom: 10, insetInlineStart: 0, width: 4, borderRadius: 4, background: accent, boxShadow: `0 0 10px ${accent}` }} />
                 <div className="relative shrink-0 flex items-center justify-center" style={{ width: 46, height: 46, borderRadius: 14, background: done ? "linear-gradient(145deg, #3BE08A, #168F4F)" : `linear-gradient(145deg, #34363D, #1A1B1F)`, border: `1.5px solid ${accent}`, boxShadow: `0 0 12px color-mix(in srgb, ${accent} 45%, transparent), inset 0 1px 0 rgba(255,255,255,0.15)` }}>
-                  {done ? <CheckIcon className="w-6 h-6" style={{ color: "#06260F" }} /> : <span style={{ fontFamily: "Oswald, sans-serif", color: "#F3EEE6", fontSize: "22px", lineHeight: 1 }} className="font-bold">{it.n}</span>}
+                  {done ? <CheckIcon className="w-6 h-6" style={{ color: "#06260F" }} /> : <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", fontSize: "22px", lineHeight: 1 }} className="font-bold">{it.n}</span>}
                 </div>
                 <div className="relative flex-1 min-w-0 flex flex-col items-start gap-1">
                   <span
@@ -10939,7 +10937,7 @@ function PromoBanner({ text, isAdmin, onSave }) {
             className="w-full rounded-xl px-3 py-2 text-sm text-center outline-none"
           />
           <div className="flex items-center justify-between mt-2 gap-2">
-            <span style={{ fontFamily: "Oswald, sans-serif", color: "rgba(255,255,255,0.8)" }} className="text-xs">
+            <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "rgba(255,255,255,0.8)" }} className="text-xs">
               {draft.length}/{PROMO_TEXT_MAX}
             </span>
             <div className="flex gap-2">
@@ -11212,7 +11210,7 @@ function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, 
         <p style={{ ...ff, background: "linear-gradient(180deg, #FFF3B0 0%, #F5C542 45%, #B8801A 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent", filter: "drop-shadow(0 0 6px rgba(255,190,50,0.45))" }} className="text-xl font-black leading-tight mb-1">
           {tr("({n} ماهه)", { n: p.months.toLocaleString(NUM_LOCALE) })}</p>
         <div className="flex flex-wrap items-baseline justify-center gap-x-2 gap-y-0">
-          <span style={{ fontFamily: "Oswald, sans-serif", color: "#3DE08A", textShadow: "0 0 12px rgba(61,224,138,0.45)" }} className="text-[32px] leading-tight font-black">
+          <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#3DE08A", textShadow: "0 0 12px rgba(61,224,138,0.45)" }} className="text-[32px] leading-tight font-black">
             {formatPrice(p.price)}</span>
           <span style={{ ...ff, color: "#FFFFFF" }} className="text-sm font-black">{tr("تومان")}</span>
         </div>
