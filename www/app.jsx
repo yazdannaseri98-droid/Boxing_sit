@@ -11280,7 +11280,7 @@ function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, 
         <h1 style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-xl font-black mb-3">
           {badgeLabel}
         </h1>
-        <div style={{ alignSelf: "stretch", margin: "4px -20px 12px", padding: "12px 20px", background: "transparent" }}>
+        <div style={{ alignSelf: "stretch", margin: "4px -20px 12px", padding: "12px 20px", background: "#F3EEE6", backgroundImage: "repeating-linear-gradient(45deg, rgba(0,0,0,0.06) 0 2px, transparent 2px 12px), repeating-linear-gradient(-45deg, rgba(0,0,0,0.06) 0 2px, transparent 2px 12px)", borderTop: "1px solid #FFFFFF", borderBottom: "1px solid #FFFFFF" }}>
           <PromoBanner text={promoText} isAdmin={isAdmin} onSave={onSavePromoText} />
         </div>
         <p style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", maxWidth: "280px" }} className="text-xs leading-6">
@@ -11291,7 +11291,7 @@ function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, 
 
       {/* پلن‌ها: قاب طلایی */}
       {/* سه باکس دوره اول: زیر هم، با اسکرول عمودی صفحه، روی پس‌زمینه‌ی نوک‌مدادی */}
-      <div dir={APP_DIR} style={{ margin: "0 -20px 20px", padding: "18px 20px", display: "flex", flexDirection: "column", gap: 18, background: "linear-gradient(180deg, #4a4e55 0%, #35383d 45%, #2a2c30 100%)", backgroundImage: "repeating-linear-gradient(135deg, rgba(255,255,255,0.035) 0 2px, transparent 2px 7px), linear-gradient(180deg, #4a4e55 0%, #35383d 45%, #2a2c30 100%)", borderTop: "1px solid #6a6f78", borderBottom: "1px solid #1a1b1e", boxShadow: "inset 0 8px 18px rgba(0,0,0,0.35), inset 0 -8px 18px rgba(0,0,0,0.35)" }}>
+      <div dir={APP_DIR} style={{ margin: "0 -20px 20px", padding: "18px 20px", display: "flex", flexDirection: "column", gap: 18, background: "transparent", borderTop: "1px solid #6a6f78", borderBottom: "1px solid #1a1b1e", boxShadow: "inset 0 8px 18px rgba(0,0,0,0.35), inset 0 -8px 18px rgba(0,0,0,0.35)" }}>
         <PlanFrame img="assets/plan-first.webp" edit={isAdmin && <PlanEditButton onClick={() => setEditingPlan("silver")} />}>
           {renderPlanBody("silver", silverChapterNames)}
         </PlanFrame>
