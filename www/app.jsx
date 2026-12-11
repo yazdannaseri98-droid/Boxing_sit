@@ -4104,6 +4104,971 @@ async function apiSaveAppUpdate(token, update) {
   return { ...DEFAULT_APP_UPDATE, ...data.update };
 }
 
+// ============================================================================
+// تمرینات پیشرفته (کدهای صوتی) — منطق تولید ترکیب‌ها
+// ============================================================================
+// هر «کد» یک رشته است: BACK / PEEK / PHILLY (گارد)، 1 تا 8 (ضربات)، A تا D (جابجایی).
+// ترکیب‌ها از «عبارت‌های کلاسیک بوکس» ساخته می‌شن (که توی مرجع‌های آموزشی بوکس هم هستن)،
+// و بعد با قانون‌های پشت‌سرهم‌آمدن دست‌ها فیلتر می‌شن تا ترکیب‌ها روان و زیبا باشن.
+
+const DR_CODES = {
+  BACK: { cat: "guard", fa: "گارد پایه · دور شدن از مرکز" },
+  PEEK: { cat: "guard", fa: "گارد پیکابو · نزدیک شدن به مرکز" },
+  PHILLY: { cat: "guard", fa: "گارد فیلی شل · بازی در دور و نزدیک مرکز" },
+  "1": { cat: "punch", fa: "ضربه جب" },
+  "2": { cat: "punch", fa: "ضربه کراس" },
+  "3": { cat: "punch", fa: "ضربه هوک جب" },
+  "4": { cat: "punch", fa: "ضربه هوک کراس" },
+  "5": { cat: "punch", fa: "ضربه آپرکات جب" },
+  "6": { cat: "punch", fa: "ضربه آپرکات کراس" },
+  "7": { cat: "punch", fa: "ضربه بادی شات جب" },
+  "8": { cat: "punch", fa: "ضربه بادی شات کراس" },
+  A: { cat: "move", fa: "اسلیپ به سمت چپ" },
+  B: { cat: "move", fa: "اسلیپ به سمت راست" },
+  C: { cat: "move", fa: "رول کردن در جهت اسلیپ" },
+  D: { cat: "move", fa: "بک اسکیپ" },
+};
+const DR_ALL_CODES = Object.keys(DR_CODES);
+
+// ---- سطح‌ها: n = تعداد کد پشت‌سرهم، gap = فاصله‌ی بین کدها (ثانیه)، pause = مکث بعد از هر ترکیب (ثانیه)
+// این عددها رو می‌شه راحت تغییر داد؛ فقط همین‌جاست.
+const DR_LEVELS = {
+  punch: [
+    { n: 4, gap: 1.3, pause: 5 },
+    { n: 6, gap: 1.0, pause: 4 },
+    { n: 8, gap: 0.8, pause: 3 },
+  ],
+  move: [
+    { n: 1, gap: 1.0, pause: 3 },
+    { n: 2, gap: 1.4, pause: 4 },
+    { n: 4, gap: 1.1, pause: 3 },
+  ],
+  mix: [
+    { n: 4, gap: 1.35, pause: 5 },
+    { n: 6, gap: 1.05, pause: 4 },
+    { n: 8, gap: 0.85, pause: 3 },
+  ],
+};
+const DR_GUARD = { n: 1, gap: 3, pause: 3, fixedMinutes: 1 };
+
+const drPick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const drPickW = (pairs) => {
+  // pairs: [[value, weight], ...]
+  let t = 0;
+  pairs.forEach((p) => { t += p[1]; });
+  let r = Math.random() * t;
+  for (let i = 0; i < pairs.length; i++) {
+    r -= pairs[i][1];
+    if (r <= 0) return pairs[i][0];
+  }
+  return pairs[pairs.length - 1][0];
+};
+const drShuffle = (a) => {
+  const x = a.slice();
+  for (let i = x.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [x[i], x[j]] = [x[j], x[i]];
+  }
+  return x;
+};
+const drSplit = (s) => s.split(" ");
+
+// ---- قانون روان بودن ضربات: دست جلو (1،3،5،7) و دست عقب (2،4،6،8) باید جابجا بشن،
+// به‌جز چند حالت کلاسیک که پشت‌سرهم با یک دست زده می‌شن (جب-جب، هوک بدن-هوک سر، ...)
+const DR_LEAD = ["1", "3", "5", "7"];
+const DR_REAR = ["2", "4", "6", "8"];
+const DR_SAME_HAND_OK = ["1>1", "1>3", "1>7", "7>3", "3>7", "8>4", "4>8", "4>2", "5>3"];
+function drHand(c) {
+  return DR_LEAD.indexOf(c) >= 0 ? "L" : DR_REAR.indexOf(c) >= 0 ? "R" : null;
+}
+function drFlows(a, b) {
+  const ha = drHand(a), hb = drHand(b);
+  if (!ha || !hb) return true;
+  if (ha !== hb) return true;
+  return DR_SAME_HAND_OK.indexOf(a + ">" + b) >= 0;
+}
+function drSeqFlows(seq) {
+  for (let i = 1; i < seq.length; i++) {
+    if (!drFlows(seq[i - 1], seq[i])) return false;
+    if (i >= 2 && seq[i] === seq[i - 1] && seq[i] === seq[i - 2]) return false;
+  }
+  return true;
+}
+
+// ---- عبارت‌های کلاسیک ضربات (بر اساس شماره‌گذاری استاندارد بوکس + 7 و 8 برای بادی شات)
+const DR_PH2 = [
+  "1 2", "1 1", "2 3", "3 2", "1 6", "1 4", "5 2", "6 3", "3 4", "4 3", "5 6", "2 5",
+  "1 8", "8 3", "7 3", "2 7", "7 2", "4 5", "6 5", "8 4", "3 6", "2 3", "1 2", "5 4",
+].map(drSplit);
+const DR_PH3 = [
+  "1 2 3", "1 1 2", "1 2 5", "1 6 3", "1 3 2", "2 3 2", "3 2 3", "5 2 3", "1 2 1", "3 4 2", "2 3 6",
+  "1 2 7", "1 7 2", "7 3 2", "8 3 2", "1 8 3", "5 6 3", "6 5 3", "1 4 3", "2 3 4", "1 1 6",
+  "1 1 4", "6 3 2", "3 2 5", "2 3 8", "2 3 7", "1 2 3", "5 2 5", "4 3 2",
+].map(drSplit);
+const DR_PH4 = [
+  "1 2 3 2", "1 2 1 2", "1 2 5 2", "1 6 3 2", "1 2 3 4", "5 6 3 2", "1 1 2 3", "1 2 3 6",
+  "2 3 6 3", "1 2 7 3", "1 8 3 2", "7 3 2 3", "1 2 3 8", "3 2 3 2", "2 3 2 3", "1 1 2 5",
+  "5 2 3 2", "6 3 4 3", "1 4 3 2", "2 5 2 3", "1 2 3 7", "8 4 3 2", "1 2 5 6", "3 4 3 4",
+  "1 6 5 2", "1 1 2 1",
+].map(drSplit);
+const DR_PH_BY_LEN = { 2: DR_PH2, 3: DR_PH3, 4: DR_PH4 };
+
+// زیبایی ترکیب: یک ضربه بیش‌ازحد تکرار نشه و الگوی «الف ب الف ب الف» (خسته‌کننده) ساخته نشه
+function drPretty(seq) {
+  const n = seq.length;
+  const cnt = {};
+  seq.forEach((c) => { cnt[c] = (cnt[c] || 0) + 1; });
+  const maxC = n <= 4 ? 2 : Math.ceil(n / 2);
+  for (const k in cnt) if (cnt[k] > maxC) return false;
+  for (let i = 4; i < n; i++) {
+    if (seq[i] === seq[i - 2] && seq[i] === seq[i - 4] && seq[i - 1] === seq[i - 3]) return false;
+  }
+  return true;
+}
+
+// ساختن یک ترکیب ضربه‌ای به طول n از ترکیب عبارت‌ها
+const DR_PUNCH_PLANS = {
+  4: [[4], [4], [4], [2, 2], [2, 2]],
+  6: [[3, 3], [3, 3], [2, 4], [4, 2], [2, 2, 2]],
+  8: [[4, 4], [4, 4], [3, 3, 2], [3, 2, 3], [2, 3, 3], [2, 2, 4], [4, 2, 2], [2, 4, 2], [2, 2, 2, 2]],
+};
+function drBuildPunch(n) {
+  for (let tries = 0; tries < 60; tries++) {
+    const plan = drPick(DR_PUNCH_PLANS[n]);
+    let seq = [];
+    plan.forEach((len) => { seq = seq.concat(drPick(DR_PH_BY_LEN[len])); });
+    if (drSeqFlows(seq) && drPretty(seq)) return seq;
+  }
+  return drPick(DR_PH_BY_LEN[Math.min(4, n)]).slice(); // پشتیبان (هیچ‌وقت عملاً نمی‌رسه)
+}
+
+// ---- جابجایی: C و D فقط تنها یا بلافاصله بعد از اسلیپ (A/B) میان
+function drOtherSide(s) { return s === "A" ? "B" : "A"; }
+function drBuildMove(n) {
+  if (n === 1) return [drPick(["A", "B", "C", "D"])];
+  if (n === 2) {
+    const first = drPick(["A", "B"]);
+    const second = drPickW([
+      [drOtherSide(first), 3], // اسلیپ به سمت مخالف (آونگی)
+      [first, 1],
+      ["C", 3],
+      ["D", 2],
+    ]);
+    return [first, second];
+  }
+  // n === 4: واحدهای S (اسلیپ تنها)، SC (اسلیپ+رول)، SD (اسلیپ+بک اسکیپ)
+  const plans = [
+    [["S", "S", "S", "S"], 3], [["SC", "S", "S"], 2], [["S", "SC", "S"], 2], [["S", "S", "SC"], 2],
+    [["SC", "SC"], 4], [["SC", "SD"], 3], [["SD", "SC"], 2], [["S", "S", "SD"], 2],
+    [["SD", "S", "S"], 1], [["S", "SD", "S"], 1], [["SD", "SD"], 1],
+  ];
+  const plan = drPickW(plans);
+  let side = drPick(["A", "B"]);
+  const out = [];
+  plan.forEach((u, i) => {
+    if (i > 0) side = Math.random() < 0.82 ? drOtherSide(side) : side;
+    out.push(side);
+    if (u === "SC") out.push("C");
+    if (u === "SD") out.push("D");
+  });
+  return out;
+}
+
+// ---- ترکیب مسابقه‌ای: گارد + ضربه + دفاع + ضدحمله + خروج
+const DR_COUNTER_STARTS = ["2", "3", "4", "6", "7", "8"];
+const DR_COUNTERS = {
+  1: DR_COUNTER_STARTS.map((c) => [c]),
+  2: DR_PH2.filter((p) => DR_COUNTER_STARTS.indexOf(p[0]) >= 0),
+  3: DR_PH3.filter((p) => DR_COUNTER_STARTS.indexOf(p[0]) >= 0),
+};
+// G=گارد ابتدایی، X=خروج (BACK یا D)، P2..P4=عبارت ضربه‌ای، S=اسلیپ، SC=اسلیپ+رول، SD=اسلیپ+بک اسکیپ، K1..K3=ضدحمله
+const DR_MIX_SHAPES = {
+  4: [
+    ["G", "P2", "X"], ["G", "P3"], ["S", "K3"], ["SC", "K2"], ["P2", "S", "K1"], ["G", "S", "K2"],
+    ["P3", "X"], ["S", "K2", "X"], ["G", "SC", "K1"], ["P2", "SD"], ["G", "P2", "S"], ["SD", "K2"],
+  ],
+  6: [
+    ["G", "P3", "S", "K1"], ["G", "P2", "SC", "K1"], ["P3", "S", "K2"], ["P2", "SC", "K2"],
+    ["G", "P2", "S", "K1", "X"], ["S", "K3", "S", "K1"], ["SC", "K2", "SD"], ["G", "S", "K3", "X"],
+    ["P4", "S", "X"], ["G", "P4", "X"], ["SC", "K3", "X"], ["P3", "SD", "K1"], ["G", "SC", "K2", "X"],
+  ],
+  8: [
+    ["G", "P3", "SC", "K1", "X"], ["G", "P4", "S", "K2"], ["P4", "S", "K3"], ["G", "P2", "SC", "K2", "X"],
+    ["P2", "SC", "K2", "SD"], ["G", "P3", "S", "K2", "X"], ["S", "K3", "S", "K3"], ["G", "S", "K2", "SC", "K2"],
+    ["P4", "SC", "K2"], ["G", "P2", "S", "K3", "X"], ["P3", "S", "K2", "S", "K1"], ["G", "SC", "K3", "SD"],
+  ],
+};
+function drBuildMix(n) {
+  for (let tries = 0; tries < 80; tries++) {
+    const shape = drPick(DR_MIX_SHAPES[n]);
+    let side = drPick(["A", "B"]);
+    let slips = 0;
+    let out = [];
+    let ok = true;
+    shape.forEach((el) => {
+      if (!ok) return;
+      let add = null;
+      if (el === "G") add = [drPick(["PEEK", "PHILLY"])];
+      else if (el === "X") add = [out[out.length - 1] === "D" ? "BACK" : drPickW([["BACK", 3], ["D", 2]])];
+      else if (el[0] === "P") add = drPick(DR_PH_BY_LEN[Number(el[1])]).slice();
+      else if (el[0] === "K") add = drPick(DR_COUNTERS[Number(el[1])]).slice();
+      else if (el === "S" || el === "SC" || el === "SD") {
+        if (slips > 0) side = Math.random() < 0.7 ? drOtherSide(side) : side;
+        slips++;
+        add = [side];
+        if (el === "SC") add.push("C");
+        if (el === "SD") add.push("D");
+      }
+      out = out.concat(add);
+    });
+    if (out.length !== n) { ok = false; }
+    // ضربه‌ها باید پشت‌سرهم (بدون جداکننده) روان باشن
+    const punchRuns = [];
+    let run = [];
+    out.forEach((c) => {
+      if (DR_CODES[c].cat === "punch") run.push(c);
+      else { if (run.length) punchRuns.push(run); run = []; }
+    });
+    if (run.length) punchRuns.push(run);
+    if (!punchRuns.every(drSeqFlows)) ok = false;
+    if (ok) return out;
+  }
+  return ["PEEK", "1", "2", "BACK"].slice(0, n);
+}
+
+// ---- مولد اصلی: کد یک بخش + سطح → یک ترکیب (آرایه‌ی کدها).
+// prev: ترکیب قبلی (تکرار پشت‌سرهم نمی‌شه). stats: شمارنده‌ی کدهای پخش‌شده توی همین تمرین؛
+// از چند ترکیب کاندید، اونی انتخاب می‌شه که کدهای کم‌شنیده‌تر داره تا همه‌ی کدها (مثلاً 7 و 8 و D) به‌اندازه‌ی کافی بیان.
+function drNextCombo(section, levelCfg, prev, stats) {
+  const n = levelCfg.n;
+  const key = (a) => (a ? a.join(" ") : "");
+  const st = stats || {};
+  const gen = () => {
+    if (section === "guard") {
+      const last = prev ? prev[0] : null;
+      return [drPick(["BACK", "PEEK", "PHILLY"].filter((x) => x !== last))];
+    }
+    if (section === "punch") return drBuildPunch(n);
+    if (section === "move") return drBuildMove(n);
+    return drBuildMix(n);
+  };
+  let best = null, bestScore = -1;
+  for (let i = 0, got = 0; i < 30 && got < 6; i++) {
+    const c = gen();
+    if (key(c) === key(prev)) continue;
+    got++;
+    let sc = 0;
+    c.forEach((x) => { sc += 1 / (1 + (st[x] || 0)); });
+    sc = sc / c.length + Math.random() * 0.12;
+    if (sc > bestScore) { bestScore = sc; best = c; }
+  }
+  if (!best) best = gen();
+  best.forEach((x) => { st[x] = (st[x] || 0) + 1; });
+  return best;
+}
+
+
+// ---------- صدا: هر کد یک فایل صوتی assets/drills/<CODE>.mp3 (یا m4a / wav / ogg) ----------
+// اگه فایل صوتی یک کد وجود نداشت، به‌جاش یک بوق کوتاه (با زیر و بمی مخصوص هر دسته) پخش می‌شه.
+const DR_AUDIO_DIR = "assets/drills/";
+const DR_AUDIO_EXTS = ["mp3", "m4a", "wav", "ogg"];
+
+function makeDrillAudio() {
+  let ctx = null;
+  const bufs = {};
+  let prefExt = null;
+  let cur = null; // صدای در حال پخش (برای قطع شدن وقتی کد بعدی میاد)
+  const get = () => {
+    try {
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        ctx = new AC();
+      }
+      if (ctx.state === "suspended") ctx.resume();
+      return ctx;
+    } catch {
+      return null;
+    }
+  };
+  const decode = (c, ab) => new Promise((res, rej) => {
+    try {
+      const p = c.decodeAudioData(ab, res, rej);
+      if (p && p.then) p.then(res, rej);
+    } catch (e) { rej(e); }
+  });
+  const loadOne = async (code) => {
+    const c = get();
+    if (!c || code in bufs) return;
+    const order = prefExt ? [prefExt].concat(DR_AUDIO_EXTS.filter((e) => e !== prefExt)) : DR_AUDIO_EXTS;
+    for (const ext of order) {
+      try {
+        const r = await fetch(DR_AUDIO_DIR + code + "." + ext);
+        if (!r.ok) continue;
+        const ct = (r.headers.get("content-type") || "").toLowerCase();
+        if (ct.indexOf("text/html") >= 0) continue;
+        bufs[code] = await decode(c, await r.arrayBuffer());
+        prefExt = ext;
+        return;
+      } catch {}
+    }
+    bufs[code] = null;
+  };
+  const beep = (freq, dur, vol, when) => {
+    const c = get();
+    if (!c) return;
+    const t = c.currentTime + (when || 0);
+    const o = c.createOscillator();
+    const g = c.createGain();
+    o.type = "sine";
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g);
+    g.connect(c.destination);
+    o.start(t);
+    o.stop(t + dur + 0.03);
+  };
+  const stop = () => {
+    try { if (cur) { cur.stop(); cur = null; } } catch {}
+  };
+  return {
+    unlock() {
+      const c = get();
+      if (!c) return;
+      try {
+        const b = c.createBuffer(1, 1, 22050);
+        const s = c.createBufferSource();
+        s.buffer = b;
+        s.connect(c.destination);
+        s.start(0);
+      } catch {}
+    },
+    preload(codes) {
+      return Promise.race([
+        Promise.all(codes.map(loadOne)),
+        new Promise((r) => setTimeout(r, 4000)),
+      ]);
+    },
+    // مدت فایل صوتی (ثانیه)؛ اگه فایلی نباشه ۰
+    dur(code) { return bufs[code] ? bufs[code].duration : 0; },
+    play(code, cat) {
+      const c = get();
+      if (!c) return;
+      stop();
+      const b = bufs[code];
+      if (b) {
+        try {
+          const s = c.createBufferSource();
+          s.buffer = b;
+          s.connect(c.destination);
+          s.start(0);
+          cur = s;
+          return;
+        } catch {}
+      }
+      beep(cat === "guard" ? 520 : cat === "move" ? 700 : 940, 0.14, 0.35);
+    },
+    tick() { beep(660, 0.07, 0.18); },
+    go() { beep(1040, 0.22, 0.3); },
+    done() { beep(784, 0.18, 0.3); beep(988, 0.18, 0.3, 0.2); beep(1319, 0.34, 0.3, 0.4); },
+    stop,
+    close() { stop(); try { if (ctx) ctx.close(); } catch {} ctx = null; },
+  };
+}
+
+const DR_CAT_COLOR = { guard: "#1C6FD1", punch: "#D91E2B", move: "#17161A" };
+
+// عرض متن (به‌ازای فونت ۱۰۰ پیکسل) برای اینکه کد همیشه کل عرض صفحه رو پر کنه
+const _drWidthCache = {};
+function drTextWidth(txt) {
+  if (_drWidthCache[txt]) return _drWidthCache[txt];
+  let w = txt.length * 0.7;
+  try {
+    const c = document.createElement("canvas").getContext("2d");
+    c.font = '900 100px Vazirmatn, sans-serif';
+    const m = c.measureText(txt).width / 100;
+    if (m > 0) w = m;
+  } catch {}
+  _drWidthCache[txt] = w;
+  return w;
+}
+
+function MenuDrillIcon({ className, style }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} style={style} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4.6 14.2v-2.4a7.4 7.4 0 0 1 14.8 0v2.4" />
+      <rect x="3.2" y="13.4" width="4" height="6.6" rx="1.7" fill="currentColor" fillOpacity="0.2" />
+      <rect x="16.8" y="13.4" width="4" height="6.6" rx="1.7" fill="currentColor" fillOpacity="0.2" />
+      <path d="M10 10.6v3.2M12 8.8v6.8M14 10.6v3.2" />
+    </svg>
+  );
+}
+
+// ---------- صفحه‌ی سفید تمرین ----------
+function DrillRun({ section, levelIdx, minutes, sound, meaning, audio, onExit }) {
+  const lv = section === "guard" ? DR_GUARD : DR_LEVELS[section][levelIdx];
+  const totalMs = (section === "guard" ? DR_GUARD.fixedMinutes : minutes) * 60000;
+  const PREP_MS = 5000;
+  const holdMs = section === "guard" ? 0 : 1500; // بعد از این مدت کد کمرنگ می‌شه (۰ = همیشه نمایان)
+
+  const [mode, setMode] = useState("load"); // load | prep | run | paused | done
+  const [clock, setClock] = useState(0);
+  const [shown, setShown] = useState(null);
+  const [faded, setFaded] = useState(false);
+  const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight });
+  const modeRef = useRef("load");
+  const baseRef = useRef(0);
+  const startRef = useRef(0);
+  const lockRef = useRef(null);
+  const fadeRef = useRef(null);
+  const S = useRef({ combo: null, i: 0, nextAt: 0, prev: null, stats: {}, fired: 0, id: 0, prepLeft: -1, lastClock: -1 });
+  const soundRef = useRef(sound);
+  soundRef.current = sound;
+
+  const setM = (m) => { modeRef.current = m; setMode(m); };
+
+  const acquireLock = async () => {
+    try {
+      const KA = window.Capacitor?.Plugins?.KeepAwake;
+      if (KA && KA.keepAwake) await KA.keepAwake();
+      if (navigator.wakeLock && navigator.wakeLock.request) lockRef.current = await navigator.wakeLock.request("screen");
+    } catch {}
+  };
+  const releaseLock = () => {
+    try {
+      const KA = window.Capacitor?.Plugins?.KeepAwake;
+      if (KA && KA.allowSleep) KA.allowSleep();
+      if (lockRef.current) { lockRef.current.release(); lockRef.current = null; }
+    } catch {}
+  };
+
+  const begin = () => {
+    S.current = { combo: null, i: 0, nextAt: 700, prev: null, stats: {}, fired: 0, id: 0, prepLeft: -1, lastClock: -1 };
+    baseRef.current = 0;
+    startRef.current = Date.now();
+    setShown(null);
+    setFaded(false);
+    setClock(0);
+    setM("prep");
+    acquireLock();
+  };
+
+  // بارگذاری فایل‌های صوتی ← شروع شمارش آماده‌باش
+  useEffect(() => {
+    let alive = true;
+    const codes = section === "guard" ? ["BACK", "PEEK", "PHILLY"] : section === "punch" ? ["1", "2", "3", "4", "5", "6", "7", "8"] : section === "move" ? ["A", "B", "C", "D"] : DR_ALL_CODES;
+    audio.unlock();
+    audio.preload(codes).then(() => { if (alive) begin(); });
+    return () => {
+      alive = false;
+      modeRef.current = "idle";
+      if (fadeRef.current) clearTimeout(fadeRef.current);
+      audio.stop();
+      releaseLock();
+    };
+  }, []);
+
+  useEffect(() => {
+    const on = () => setVp({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+
+  const fire = (code, i, n) => {
+    const cat = DR_CODES[code].cat;
+    if (soundRef.current) audio.play(code, cat);
+    S.current.fired++;
+    S.current.id++;
+    setShown({ code, i, n, id: S.current.id });
+    setFaded(false);
+    if (fadeRef.current) clearTimeout(fadeRef.current);
+    if (holdMs > 0) fadeRef.current = setTimeout(() => setFaded(true), holdMs);
+  };
+
+  const finish = () => {
+    setM("done");
+    if (fadeRef.current) clearTimeout(fadeRef.current);
+    if (soundRef.current) audio.done();
+    releaseLock();
+  };
+
+  const tick = () => {
+    const m = modeRef.current;
+    if (m !== "prep" && m !== "run") return;
+    const cur = baseRef.current + (Date.now() - startRef.current);
+    const st = S.current;
+    const c10 = Math.floor(cur / 100);
+    if (c10 !== st.lastClock) { st.lastClock = c10; setClock(cur); }
+    if (cur < PREP_MS) {
+      const left = Math.ceil((PREP_MS - cur) / 1000);
+      if (left !== st.prepLeft) { st.prepLeft = left; if (soundRef.current) audio.tick(); }
+      return;
+    }
+    if (m === "prep") {
+      setM("run");
+      if (soundRef.current) audio.go();
+    }
+    const rt = cur - PREP_MS;
+    if (rt >= totalMs) { finish(); return; }
+    if (rt - st.nextAt > 1500) st.nextAt = rt; // اگه برنامه مدتی متوقف بوده، عقب‌افتاده‌ها پشت‌سرهم پخش نشن
+    while (st.nextAt <= rt) {
+      if (!st.combo || st.i >= st.combo.length) {
+        st.combo = drNextCombo(section, lv, st.prev, st.stats);
+        st.prev = st.combo;
+        st.i = 0;
+      }
+      const code = st.combo[st.i];
+      const n = st.combo.length;
+      const last = st.i === n - 1;
+      fire(code, st.i, n);
+      const d = audio.dur(code);
+      st.i++;
+      st.nextAt += Math.max(last ? lv.pause : lv.gap, d + (last ? 0.3 : 0.12)) * 1000;
+    }
+  };
+
+  useEffect(() => {
+    if (mode !== "prep" && mode !== "run") return undefined;
+    const id = setInterval(tick, 30);
+    return () => clearInterval(id);
+  }, [mode]);
+
+  const pause = () => {
+    if (modeRef.current !== "prep" && modeRef.current !== "run") return;
+    baseRef.current += Date.now() - startRef.current;
+    audio.stop();
+    S.current.resumeMode = modeRef.current;
+    setM("paused");
+  };
+  const resume = () => {
+    audio.unlock();
+    startRef.current = Date.now();
+    setM(S.current.resumeMode || "run");
+    acquireLock();
+  };
+
+  // اگه برنامه از جلوی صفحه رفت (مثلاً اپ دیگه باز شد) تمرین خودکار متوقف بشه
+  useEffect(() => {
+    const vis = () => { if (document.visibilityState === "hidden") pause(); };
+    document.addEventListener("visibilitychange", vis);
+    return () => document.removeEventListener("visibilitychange", vis);
+  }, []);
+
+  const rt = Math.max(0, clock - PREP_MS);
+  const left = Math.max(0, totalMs - rt);
+  const inPrep = mode === "prep" || (mode === "paused" && clock < PREP_MS);
+  const prepNum = Math.max(1, Math.ceil((PREP_MS - clock) / 1000));
+  const cat = shown ? DR_CODES[shown.code].cat : "punch";
+  const color = DR_CAT_COLOR[cat];
+  const fontPx = shown
+    ? Math.max(48, Math.min(vp.h * 0.46, (vp.w * 0.9) / drTextWidth(shown.code)))
+    : 0;
+  const prog = Math.min(1, rt / totalMs);
+  const F = { fontFamily: "Vazirmatn, sans-serif" };
+
+  const iconBtn = {
+    width: 46, height: 46, borderRadius: 23, border: "2px solid #E3E1DC", background: "#fff",
+    color: "#0B0B0D", fontSize: 20, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center",
+  };
+
+  return (
+    <div
+      dir={APP_DIR}
+      style={{
+        position: "fixed", inset: 0, zIndex: 9999, background: "#FFFFFF", color: "#0B0B0D",
+        display: "flex", flexDirection: "column", ...F,
+        paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)",
+      }}
+    >
+      <style>{"@keyframes drPop{0%{transform:scale(.8);opacity:0}100%{transform:scale(1);opacity:1}}@keyframes drPulse{0%,100%{opacity:1}50%{opacity:.35}}"}</style>
+
+      {/* نوار بالا: خروج، تایمر، پیشرفت */}
+      <div style={{ padding: "12px 16px 0" }}>
+        <div className="flex items-center justify-between">
+          <button onClick={() => { audio.stop(); onExit(); }} style={iconBtn} aria-label="exit">✕</button>
+          <div style={{ fontSize: 34, fontWeight: 900, letterSpacing: 2, color: "#0B0B0D" }} dir="ltr">
+            {inPrep || mode === "load" ? fmtClock(totalMs) : mode === "done" ? "00:00" : fmtClock(left)}
+          </div>
+          <div style={{ width: 46 }} />
+        </div>
+        <div style={{ height: 5, borderRadius: 3, background: "#EEECE8", marginTop: 12, overflow: "hidden" }} dir="ltr">
+          <div style={{ height: "100%", width: `${(mode === "done" ? 1 : prog) * 100}%`, background: "#D91E2B", transition: "width .15s linear" }} />
+        </div>
+      </div>
+
+      {/* وسط صفحه */}
+      <div className="flex-1 flex flex-col items-center justify-center relative" style={{ minHeight: 0 }}>
+        {mode === "load" && (
+          <div style={{ fontSize: 16, fontWeight: 700, color: "#8A8790", animation: "drPulse 1.2s infinite" }}>{tr("در حال آماده‌سازی…")}</div>
+        )}
+
+        {inPrep && mode !== "load" && (
+          <>
+            <div style={{ fontSize: 17, fontWeight: 800, color: "#8A8790", marginBottom: 6 }}>{tr("آماده باش…")}</div>
+            <div key={prepNum} style={{ fontSize: Math.min(vp.h * 0.36, vp.w * 0.7), lineHeight: 1, fontWeight: 900, color: "#0B0B0D", animation: "drPop .25s ease-out" }} dir="ltr">{prepNum}</div>
+            <div style={{ fontSize: 13, color: "#8A8790", marginTop: 14, padding: "0 28px", textAlign: "center", lineHeight: 1.9 }}>{tr("فاصله و گارد خودت رو نسبت به مرکز تمرین تنظیم کن")}</div>
+          </>
+        )}
+
+        {(mode === "run" || (mode === "paused" && !inPrep)) && (
+          <>
+            {!shown && <div style={{ fontSize: 16, fontWeight: 700, color: "#8A8790" }}>{tr("گوش بده…")}</div>}
+            {shown && (
+              <div
+                key={shown.id}
+                dir="ltr"
+                style={{
+                  fontSize: fontPx, lineHeight: 1, fontWeight: 900, color, letterSpacing: 0,
+                  animation: "drPop .16s ease-out", opacity: faded ? 0.1 : 1, transition: "opacity .45s",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {shown.code}
+              </div>
+            )}
+            {shown && meaning && (
+              <div style={{ fontSize: 18, fontWeight: 800, color: "#5B5961", marginTop: 14, opacity: faded ? 0.15 : 1, transition: "opacity .45s", textAlign: "center", padding: "0 20px" }}>
+                {tr(DR_CODES[shown.code].fa)}
+              </div>
+            )}
+          </>
+        )}
+
+        {mode === "done" && (
+          <div className="flex flex-col items-center" style={{ padding: "0 28px", width: "100%" }}>
+            <div style={{ width: 96, height: 96, borderRadius: 48, background: "#D91E2B", color: "#fff", fontSize: 56, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900 }}>✓</div>
+            <div style={{ fontSize: 26, fontWeight: 900, marginTop: 18 }}>{tr("تمرین تمام شد!")}</div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: "#5B5961", marginTop: 8 }}>
+              {tr("{n} کد در {m} دقیقه اجرا شد", { n: S.current.fired, m: totalMs / 60000 })}
+            </div>
+            <div className="flex gap-3 mt-7" style={{ width: "100%", maxWidth: 340 }}>
+              <button
+                onClick={() => { audio.unlock(); begin(); }}
+                className="flex-1 py-3.5 rounded-2xl"
+                style={{ background: "#D91E2B", color: "#fff", fontWeight: 900, fontSize: 16 }}
+              >{tr("تکرار تمرین")}</button>
+              <button
+                onClick={onExit}
+                className="flex-1 py-3.5 rounded-2xl"
+                style={{ background: "#fff", color: "#0B0B0D", fontWeight: 900, fontSize: 16, border: "2px solid #E3E1DC" }}
+              >{tr("بازگشت")}</button>
+            </div>
+          </div>
+        )}
+
+        {mode === "paused" && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ background: "rgba(255,255,255,0.94)" }}>
+            <div style={{ fontSize: 26, fontWeight: 900 }}>{tr("متوقف شد")}</div>
+            <div className="flex gap-3 mt-6" style={{ width: "100%", maxWidth: 340, padding: "0 28px" }}>
+              <button onClick={resume} className="flex-1 py-3.5 rounded-2xl" style={{ background: "#D91E2B", color: "#fff", fontWeight: 900, fontSize: 16 }}>{tr("ادامه")}</button>
+              <button onClick={() => { audio.stop(); onExit(); }} className="flex-1 py-3.5 rounded-2xl" style={{ background: "#fff", color: "#0B0B0D", fontWeight: 900, fontSize: 16, border: "2px solid #E3E1DC" }}>{tr("خروج")}</button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* پایین: نقطه‌های پیشرفت ترکیب + دکمه‌ی توقف */}
+      <div className="flex flex-col items-center" style={{ paddingBottom: 18, minHeight: 96 }}>
+        {mode === "run" && shown && shown.n > 1 && (
+          <div className="flex gap-2 mb-4" dir="ltr">
+            {Array.from({ length: shown.n }).map((_, k) => (
+              <span key={k} style={{ width: 11, height: 11, borderRadius: 6, background: k <= shown.i ? color : "#E3E1DC", transition: "background .12s" }} />
+            ))}
+          </div>
+        )}
+        {(mode === "run" || mode === "prep") && (
+          <button onClick={pause} style={{ ...iconBtn, width: 58, height: 58, borderRadius: 29, fontSize: 22 }} aria-label="pause">❚❚</button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------- صفحه‌ی «تمرینات پیشرفته» ----------
+const DR_SECTIONS = [
+  {
+    id: "guard", num: 1, color: "#4DA3FF", title: "تمرین گارد و فاصله", sub: "BACK · PEEK · PHILLY", levels: false,
+    desc: "در این بخش باید یک مرکز برای تمرینات خود در نظر بگیرید به عنوان حریف و با شنیدن کدهای مربوطه فاصله خود را با آن مرکز طبق تمرینات دوره A تنظیم کنید و باید با شنیدن کدهای تمرینی واکنش خود را هرچه سریع‌تر متناسب با کد مربوطه انجام دهید. واکنش‌های شما با کدهای زیر تعریف می‌شود:",
+    codes: ["BACK", "PEEK", "PHILLY"],
+  },
+  {
+    id: "punch", num: 2, color: "#D91E2B", title: "تمرین ضربات و ترکیب‌زنی", sub: "کدهای 1 تا 8", levels: true,
+    desc: "در این بخش با ضربات بازی خواهیم کرد. هم می‌توانید این تمرینات را بدون کیسه بوکس و هم با کیسه بوکس یا با یک حریف به صورت سایه یا اسپارینگ تمرین کنید. در این بخش با کدهای زیر که هر کد مربوط به یک ضربه خاص است، واکنشی متناسب با همان کد نشان می‌دهید و آن ضربه را اجرا می‌کنید. توجه داشته باشید که ضربات تک اجرا نمی‌شوند و ترکیبی هستند. کدهای تمرینی این بخش:",
+    codes: ["1", "2", "3", "4", "5", "6", "7", "8"],
+  },
+  {
+    id: "move", num: 3, color: "#F3EEE6", title: "تمرینات جابجایی و رقص سر", sub: "کدهای A تا D", levels: true,
+    desc: "در این بخش با جابجایی‌ها بازی خواهیم کرد. هم می‌توانید این تمرینات را با یک حریف به صورت سایه یا اسپارینگ مکمل ضربات تمرین کنید و هم به صورت تنها. در این بخش با کدهای زیر که هر کد مربوط به یک جابجایی خاص است، واکنشی متناسب با همان کد نشان می‌دهید و آن حرکت را اجرا می‌کنید. با بالا رفتن سطح، حرکات ترکیبی می‌شوند. کدهای تمرینی این بخش:",
+    note: "کد C و D یا به صورت تک می‌آیند یا بعد از کد A و B. اگر کد C بعد از A یا B بیاید، رول را در همان جهت اسلیپ اجرا کنید.",
+    codes: ["A", "B", "C", "D"],
+  },
+  {
+    id: "mix", num: 4, color: "#4DA3FF", title: "ترکیب مسابقه‌ای کل تمرینات", sub: "گارد + ضربات + جابجایی", levels: true,
+    desc: "این بخش مثل یک درگیری واقعی است: کدهای هر سه بخش قبلی (گارد، ضربات و جابجایی) با هم ترکیب می‌شوند. مثلاً ممکن است به ترتیب بشنوید: نزدیک شدن با گارد، چند ضربه، اسلیپ، ضدحمله و در نهایت دور شدن. با بالا رفتن سطح، ترکیب‌ها طولانی‌تر و سریع‌تر می‌شوند. کدهای این بخش، همان کدهای بخش‌های ۱ تا ۳ هستند:",
+    codes: DR_ALL_CODES,
+  },
+];
+const DR_LEVEL_NAMES = ["مبتدی", "متوسط", "حرفه‌ای"];
+const DR_DEFAULT_CFG = {
+  punch: { lv: 0, min: 2 }, move: { lv: 0, min: 2 }, mix: { lv: 0, min: 3 }, sound: true, meaning: false,
+};
+
+function DrillCodeRow({ code }) {
+  const cat = DR_CODES[code].cat;
+  const bg = cat === "guard" ? "#1C6FD1" : cat === "punch" ? "#D91E2B" : "#F3EEE6";
+  const fg = cat === "move" ? "#0B0B0D" : "#fff";
+  const isWord = code.length > 1;
+  return (
+    <div className="flex items-center gap-3 rounded-xl px-3 py-2" style={{ background: "#17161A", border: "1px solid #2c2a31" }}>
+      <span
+        dir="ltr"
+        className="shrink-0 flex items-center justify-center font-black"
+        style={{ background: bg, color: fg, borderRadius: 10, minWidth: isWord ? 78 : 40, height: 36, padding: "0 8px", fontFamily: "Vazirmatn, sans-serif", fontSize: isWord ? 14 : 20, letterSpacing: isWord ? 0.5 : 0 }}
+      >{code}</span>
+      <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-sm font-bold flex-1">{tr(DR_CODES[code].fa)}</span>
+    </div>
+  );
+}
+
+function DrillsScreen({ onBack }) {
+  const [view, setView] = useState("hub"); // hub | guard | punch | move | mix
+  const [cfg, setCfg] = useState(DR_DEFAULT_CFG);
+  const [run, setRun] = useState(null); // { section, lv, min, audio }
+  const [loaded, setLoaded] = useState(false);
+  const cfgRef = useRef(cfg);
+  cfgRef.current = cfg;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const runRef = useRef(run);
+  runRef.current = run;
+  const F = { fontFamily: "Vazirmatn, sans-serif" };
+
+  // نمونه‌ی یک ترکیب برای سطح انتخاب‌شده (نمایش داخل صفحه‌ی هر بخش)
+  const exSec = DR_SECTIONS.find((s) => s.id === view);
+  const exLv = exSec && exSec.levels ? cfg[view].lv : 0;
+  const example = useMemo(
+    () => (exSec && exSec.levels ? drNextCombo(view, DR_LEVELS[view][exLv], null, {}) : null),
+    [view, exLv]
+  );
+
+  useEffect(() => {
+    let alive = true;
+    AppStorage.get("drills-cfg").then((v) => {
+      if (!alive) return;
+      try {
+        if (v) {
+          const p = JSON.parse(v);
+          const fix = (o, d) => ({
+            lv: Math.min(2, Math.max(0, Math.round(Number(o && o.lv)) || 0)),
+            min: Math.min(5, Math.max(1, Math.round(Number(o && o.min)) || d)),
+          });
+          setCfg({
+            punch: fix(p.punch, 2), move: fix(p.move, 2), mix: fix(p.mix, 3),
+            sound: p.sound !== false, meaning: p.meaning === true,
+          });
+        }
+      } catch {}
+      setLoaded(true);
+    });
+    return () => { alive = false; };
+  }, []);
+
+  const update = (patch) => {
+    const next = { ...cfgRef.current, ...patch };
+    setCfg(next);
+    AppStorage.set("drills-cfg", JSON.stringify(next));
+  };
+  const updateSec = (id, patch) => update({ [id]: { ...cfgRef.current[id], ...patch } });
+
+  // دکمه‌ی بازگشت گوشی: اول از تمرین یا بخش خارج می‌شه، بعد به منو برمی‌گرده
+  useEffect(() => {
+    window.__drillsBack = () => {
+      if (runRef.current) { runRef.current.audio.close(); setRun(null); return true; }
+      if (viewRef.current !== "hub") { setView("hub"); return true; }
+      return false;
+    };
+    return () => { window.__drillsBack = null; };
+  }, []);
+
+  const startRun = (section) => {
+    const audio = makeDrillAudio();
+    audio.unlock(); // باید داخل کلیک کاربر باشه تا گوشی اجازه‌ی پخش صدا بده
+    const c = cfgRef.current;
+    setRun({ section, lv: section === "guard" ? 0 : c[section].lv, min: section === "guard" ? 1 : c[section].min, audio });
+  };
+  const exitRun = () => {
+    if (runRef.current) runRef.current.audio.close();
+    setRun(null);
+  };
+
+  const backBtn = (fn) => (
+    <button
+      onClick={fn}
+      style={{ color: "#0B0B0D", ...F, background: "#DAD6CE" }}
+      className="text-sm rounded-lg px-3 py-1.5 font-bold inline-block"
+    >{tr("› بازگشت")}</button>
+  );
+
+  // ---- صفحه‌ی تنظیمات و توضیحات یک بخش ----
+  if (view !== "hub") {
+    const sec = DR_SECTIONS.find((s) => s.id === view);
+    const sc = cfg[sec.id] || { lv: 0, min: 1 };
+    const lvList = sec.levels ? DR_LEVELS[sec.id] : null;
+    const lvCfg = lvList ? lvList[sc.lv] : DR_GUARD;
+    return (
+      <div className="flex-1 overflow-y-auto px-5 pt-3 pb-8" dir={APP_DIR}>
+        {run && (
+          <DrillRun section={run.section} levelIdx={run.lv} minutes={run.min} sound={cfg.sound} meaning={cfg.meaning} audio={run.audio} onExit={exitRun} />
+        )}
+        <div className="flex items-center justify-between mb-3">
+          {backBtn(() => setView("hub"))}
+          <span style={{ ...F, color: sec.color }} className="text-xs font-black">{tr("بخش {n} از 4", { n: sec.num })}</span>
+        </div>
+
+        <div className="flex items-center gap-3 mb-3">
+          <span className="shrink-0 flex items-center justify-center" style={{ width: 44, height: 44, borderRadius: 22, background: sec.color, color: "#0B0B0D", ...F, fontWeight: 900, fontSize: 22 }}>{sec.num}</span>
+          <h1 style={{ ...F, color: "#F3EEE6" }} className="text-lg font-black leading-7">{tr(sec.title)}</h1>
+        </div>
+
+        <div className="rounded-2xl px-4 py-3 mb-3" style={{ background: "#17161A", border: `1px solid ${sec.color}`, boxShadow: `0 0 14px ${sec.color}33` }}>
+          <p style={{ ...F, color: "#F3EEE6" }} className="text-[13px] leading-7">{tr(sec.desc)}</p>
+        </div>
+
+        <div className="flex flex-col gap-2 mb-3">
+          {sec.id === "mix" ? (
+            <>
+              {[["guard", "کدهای گارد", ["BACK", "PEEK", "PHILLY"]], ["punch", "کدهای ضربات", ["1", "2", "3", "4", "5", "6", "7", "8"]], ["move", "کدهای جابجایی", ["A", "B", "C", "D"]]].map(([k, t, list]) => (
+                <div key={k} className="flex flex-col gap-2">
+                  <div style={{ ...F, color: DR_CAT_COLOR[k] === "#17161A" ? "#F3EEE6" : DR_CAT_COLOR[k] === "#1C6FD1" ? "#4DA3FF" : "#FF5A64" }} className="text-xs font-black mt-1">{tr(t)}</div>
+                  {list.map((c) => <DrillCodeRow key={c} code={c} />)}
+                </div>
+              ))}
+            </>
+          ) : (
+            sec.codes.map((c) => <DrillCodeRow key={c} code={c} />)
+          )}
+        </div>
+
+        {sec.note && (
+          <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "#1d2530", border: "1px solid rgba(77,163,255,0.4)" }}>
+            <p style={{ ...F, color: "#CFE3FF" }} className="text-xs leading-6 font-bold">{tr(sec.note)}</p>
+          </div>
+        )}
+
+        {/* انتخاب سطح */}
+        {sec.levels ? (
+          <div className="mb-3">
+            <div style={{ ...F, color: "#F3EEE6" }} className="text-sm font-black mb-2">{tr("سطح تمرین")}</div>
+            <div className="flex gap-2">
+              {DR_LEVEL_NAMES.map((nm, i) => {
+                const on = sc.lv === i;
+                return (
+                  <button
+                    key={nm}
+                    onClick={() => updateSec(sec.id, { lv: i })}
+                    className="flex-1 rounded-xl py-2.5 text-sm font-black"
+                    style={{ ...F, background: on ? sec.color : "#17161A", color: on ? "#0B0B0D" : "#CFC9BF", border: on ? `1px solid ${sec.color}` : "1px solid #3a3840" }}
+                  >{tr(nm)}</button>
+                );
+              })}
+            </div>
+            <div className="rounded-xl px-3 py-2.5 mt-2" style={{ background: "#17161A", border: "1px solid #2c2a31" }}>
+              <div style={{ ...F, color: "#F3EEE6" }} className="text-xs font-bold leading-6">
+                {tr(lvCfg.n === 1 ? "هر بار {n} کد، و بعد از آن {s} ثانیه مکث" : "{n} کد پشت‌سرهم، و بعد از هر ترکیب {s} ثانیه مکث", { n: lvCfg.n, s: lvCfg.pause })}
+              </div>
+              {example && (
+                <div className="flex items-center gap-1.5 mt-2 flex-wrap" dir="ltr">
+                  <span style={{ ...F, color: "#8A8790" }} className="text-[11px] font-bold">{tr("نمونه:")}</span>
+                  {example.map((c, i) => (
+                    <span key={i} style={{ ...F, background: DR_CAT_COLOR[DR_CODES[c].cat] === "#17161A" ? "#F3EEE6" : DR_CAT_COLOR[DR_CODES[c].cat], color: DR_CAT_COLOR[DR_CODES[c].cat] === "#17161A" ? "#0B0B0D" : "#fff", borderRadius: 8, padding: "2px 8px", fontWeight: 900, fontSize: 13 }}>{c}</span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "#17161A", border: "1px solid #2c2a31" }}>
+            <div style={{ ...F, color: "#F3EEE6" }} className="text-xs font-bold leading-6">{tr("مدت تمرین ۱ دقیقه، و هر ۳ ثانیه یک کد به‌صورت تصادفی پخش می‌شود")}</div>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-3">
+          {sec.levels && (
+            <TimerStepper
+              label={tr("مدت تمرین")}
+              value={sc.min}
+              min={1}
+              max={5}
+              step={1}
+              format={(v) => tr("{n} دقیقه", { n: v })}
+              onChange={(v) => updateSec(sec.id, { min: v })}
+            />
+          )}
+          <TimerToggle label={tr("صدا")} on={cfg.sound} onChange={(v) => update({ sound: v })} />
+          <TimerToggle label={tr("نمایش معنی کد زیر آن")} on={cfg.meaning} onChange={(v) => update({ meaning: v })} />
+          <button
+            onClick={() => startRun(sec.id)}
+            disabled={!loaded}
+            className="w-full py-4 text-lg mt-1"
+            style={{ background: "#D91E2B", color: "#fff", borderRadius: 16, ...F, fontWeight: 900, boxShadow: "0 0 22px rgba(217,30,43,0.55)", opacity: loaded ? 1 : 0.6 }}
+          >
+            ▶ {tr(sec.id === "guard" ? "شروع تمرینات" : "شروع تمرین")}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // ---- صفحه‌ی اصلی «تمرینات پیشرفته» ----
+  return (
+    <div className="flex-1 overflow-y-auto px-5 pt-3 pb-10" dir={APP_DIR}>
+      <div className="flex items-center justify-between mb-3">
+        {backBtn(onBack)}
+        <h1 style={{ ...F, color: "#F3EEE6" }} className="text-lg font-black flex items-center gap-2">
+          <MenuDrillIcon className="w-5 h-5" style={{ color: "#D91E2B" }} />
+          {tr("تمرینات پیشرفته")}
+        </h1>
+      </div>
+
+      <div className="rounded-2xl px-4 py-3.5 mb-3" style={{ background: "linear-gradient(135deg, rgba(217,30,43,0.16), #17161A 70%)", border: "1px solid #D91E2B", boxShadow: "0 0 16px rgba(217,30,43,0.3)" }}>
+        <p style={{ ...F, color: "#F3EEE6" }} className="text-[13px] leading-7 font-bold">
+          {tr("در این بخش شما با صدای مربی کدهایی را مختص به یک حرکت خاص خواهید شنید که باید واکنش سریع از خود نشان دهید. این تمرینات کمک بسیار زیادی به سرعت ضربات، جابجایی و واکنش حرکتی شما می‌کند.")}
+        </p>
+        <p style={{ ...F, color: "#CFC9BF" }} className="text-xs leading-6 mt-2">
+          {tr("در هر بخش توضیحات مربوطه آمده است؛ بعد از خواندن توضیحات، تمرینات را شروع کنید.")}
+        </p>
+      </div>
+
+      <div className="rounded-2xl px-4 py-3 mb-4 flex gap-3" style={{ background: "rgba(255,196,64,0.08)", border: "1px solid rgba(255,196,64,0.55)" }}>
+        <span style={{ fontSize: 22, lineHeight: "28px" }}>⚠️</span>
+        <p style={{ ...F, color: "#FFD98A" }} className="text-xs leading-6 font-bold">
+          {tr("این تمرینات برای بعد از اتمام مراحل تمرین‌های ویدیویی دوره A هستند. قبل از یادگیری تمرینات، از تمرین کردن در این بخش خودداری فرمایید.")}
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-2.5">
+        {DR_SECTIONS.map((s) => (
+          <button
+            key={s.id}
+            onClick={() => setView(s.id)}
+            className="rounded-xl px-4 py-3.5 flex items-center gap-3"
+            style={{ background: `linear-gradient(135deg, color-mix(in srgb, ${s.color} 12%, #17161A), #17161A 65%)`, border: `1px solid ${s.color}`, boxShadow: `0 0 12px ${s.color}44` }}
+          >
+            <span className="shrink-0 flex items-center justify-center" style={{ width: 42, height: 42, borderRadius: 21, background: s.color, color: "#0B0B0D", ...F, fontWeight: 900, fontSize: 21 }}>{s.num}</span>
+            <span className="flex-1 flex flex-col gap-0.5" style={{ textAlign: APP_DIR === "rtl" ? "right" : "left" }}>
+              <span style={{ ...F, color: "#F3EEE6" }} className="text-sm font-black">{tr(s.title)}</span>
+              <span style={{ ...F, color: s.color }} className="text-[11px] font-bold">{tr(s.sub)}</span>
+            </span>
+            <span style={{ color: s.color, fontSize: 22 }}>{APP_DIR === "rtl" ? "‹" : "›"}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function openExternalUrl(url) {
   try {
     const w = window.open(url, "_system");
@@ -8299,6 +9264,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
     { color: "#4DA3FF", key: "info-coach", label: tr("کمک مربی"), icon: MenuCoachIcon },
     { color: "#F3EEE6", key: "info-tips", label: tr("نکات کلیدی"), icon: MenuTipIcon },
     { color: "#D91E2B", key: "timer", label: tr("تایمر تمرین"), icon: MenuTimerIcon },
+    { color: "#D91E2B", key: "drills", label: tr("تمرینات پیشرفته"), icon: MenuDrillIcon },
     { color: "#F3EEE6", key: "reminder", label: tr("یادآور روزانه"), icon: MenuBellIcon },
     { color: "#4DA3FF", key: "info-faq", label: tr("سوالات متداول"), icon: MenuQuestionIcon },
     { color: "#D91E2B", key: "info-gear", label: tr("وسایل بوکس"), icon: MenuGloveIcon },
@@ -11600,6 +12566,7 @@ function getHardwareBackDestination(step, activeLesson, isAdmin, activeSupportId
     case "lesson":
       return { type: "step", step: `curriculum-${activeLesson?.curriculumKey || "basic"}` };
     case "timer":
+    case "drills":
     case "programs":
     case "journey":
     case "boxsci":
@@ -11731,6 +12698,7 @@ function App() {
         setCoachChapter(null);
         return;
       }
+      if (curStep === "drills" && typeof window.__drillsBack === "function" && window.__drillsBack()) return;
       const dest = getHardwareBackDestination(curStep, curLesson, curIsAdmin, curSupportId);
       if (dest.type === "step") {
         setStep(dest.step);
@@ -12814,6 +13782,9 @@ function App() {
           )}
           {step === "timer" && (
             <TimerScreen onBack={() => { setStep("home"); setMenuOpen(true); }} />
+          )}
+          {step === "drills" && (
+            <DrillsScreen onBack={() => { setStep("home"); setMenuOpen(true); }} />
           )}
           {step === "info-gear" && (
             <InfoScreen
