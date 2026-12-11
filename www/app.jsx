@@ -4372,8 +4372,41 @@ function drNextCombo(section, levelCfg, prev, stats) {
 // اگه فایل صوتی یک کد وجود نداشت، به‌جاش یک بوق کوتاه (با زیر و بمی مخصوص هر دسته) پخش می‌شه.
 const DR_AUDIO_DIR = "assets/drills/";
 const DR_AUDIO_EXTS = ["mp3", "m4a", "wav", "ogg"];
+const DR_AUDIO_MAP_KEY = "drill-audio-map";
+const DR_AUDIO_MAX_BYTES = 5 * 1024 * 1024;
 
-function makeDrillAudio() {
+// فایل‌های صوتی کدها که ادمین روی سرور آپلود کرده: { BACK: "https://.../uploads/da-...mp3", "1": "..." }؛ null یعنی گرفتن لیست شکست خورد
+async function apiFetchDrillAudio() {
+  if (DEMO_MODE) return {};
+  try {
+    const res = await apiFetch(`${API_BASE_URL}/drill-audio`);
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || !data.ok) return null;
+    const out = {};
+    for (const [k, url] of Object.entries(data.audio || {})) out[k] = toAbsoluteVideoUrl(url);
+    return out;
+  } catch {
+    return null;
+  }
+}
+async function apiUploadDrillAudio(code, file, token) {
+  const form = new FormData();
+  form.append("audio", file);
+  const res = await apiFetch(`${API_BASE_URL}/drill-audio/${encodeURIComponent(code)}`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+  if (res.status === 401) triggerAuthFailure();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(data.error || tr("آپلود فایل صوتی با خطا مواجه شد"));
+  return toAbsoluteVideoUrl(data.url);
+}
+async function apiDeleteDrillAudio(code, token) {
+  const res = await apiFetch(`${API_BASE_URL}/drill-audio/${encodeURIComponent(code)}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+  if (res.status === 401) triggerAuthFailure();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(data.error || tr("ذخیره انجام نشد"));
+}
+
+// urlMap: فایل‌های آپلودشده توسط ادمین (اولویت اول)؛ اگه نبود، فایل‌های داخل خود اپ (assets/drills)؛ اگه اون هم نبود، بوق
+function makeDrillAudio(urlMap) {
   let ctx = null;
   const bufs = {};
   let prefExt = null;
@@ -4401,14 +4434,20 @@ function makeDrillAudio() {
     const c = get();
     if (!c || code in bufs) return;
     const order = prefExt ? [prefExt].concat(DR_AUDIO_EXTS.filter((e) => e !== prefExt)) : DR_AUDIO_EXTS;
-    for (const ext of order) {
+    const cands = [];
+    if (urlMap && urlMap[code]) cands.push({ url: urlMap[code], ext: null });
+    order.forEach((ext) => cands.push({ url: DR_AUDIO_DIR + code + "." + ext, ext }));
+    for (const cd of cands) {
       try {
-        const r = await fetch(DR_AUDIO_DIR + code + "." + ext);
+        const ctl = new AbortController();
+        const tm = setTimeout(() => ctl.abort(), 8000);
+        let r;
+        try { r = await fetch(cd.url, { signal: ctl.signal }); } finally { clearTimeout(tm); }
         if (!r.ok) continue;
         const ct = (r.headers.get("content-type") || "").toLowerCase();
         if (ct.indexOf("text/html") >= 0) continue;
         bufs[code] = await decode(c, await r.arrayBuffer());
-        prefExt = ext;
+        if (cd.ext) prefExt = cd.ext;
         return;
       } catch {}
     }
@@ -4453,6 +4492,7 @@ function makeDrillAudio() {
     },
     // مدت فایل صوتی (ثانیه)؛ اگه فایلی نباشه ۰
     dur(code) { return bufs[code] ? bufs[code].duration : 0; },
+    has(code) { return Boolean(bufs[code]); },
     play(code, cat) {
       const c = get();
       if (!c) return;
@@ -4815,28 +4855,54 @@ const DR_DEFAULT_CFG = {
   punch: { lv: 0, min: 2 }, move: { lv: 0, min: 2 }, mix: { lv: 0, min: 3 }, sound: true, meaning: false,
 };
 
-function DrillCodeRow({ code }) {
+function DrillCodeRow({ code, admin }) {
   const cat = DR_CODES[code].cat;
   const bg = cat === "guard" ? "#1C6FD1" : cat === "punch" ? "#D91E2B" : "#F3EEE6";
   const fg = cat === "move" ? "#0B0B0D" : "#fff";
   const isWord = code.length > 1;
+  const F = { fontFamily: "Vazirmatn, sans-serif" };
+  const sm = { ...F, borderRadius: 8, padding: "4px 10px", fontSize: 11, fontWeight: 800 };
   return (
-    <div className="flex items-center gap-3 rounded-xl px-3 py-2" style={{ background: "#17161A", border: "1px solid #2c2a31" }}>
-      <span
-        dir="ltr"
-        className="shrink-0 flex items-center justify-center font-black"
-        style={{ background: bg, color: fg, borderRadius: 10, minWidth: isWord ? 78 : 40, height: 36, padding: "0 8px", fontFamily: "Vazirmatn, sans-serif", fontSize: isWord ? 14 : 20, letterSpacing: isWord ? 0.5 : 0 }}
-      >{code}</span>
-      <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-sm font-bold flex-1">{tr(DR_CODES[code].fa)}</span>
+    <div className="flex flex-col gap-2 rounded-xl px-3 py-2" style={{ background: "#17161A", border: "1px solid #2c2a31" }}>
+      <div className="flex items-center gap-3">
+        <span
+          dir="ltr"
+          className="shrink-0 flex items-center justify-center font-black"
+          style={{ background: bg, color: fg, borderRadius: 10, minWidth: isWord ? 78 : 40, height: 36, padding: "0 8px", fontFamily: "Vazirmatn, sans-serif", fontSize: isWord ? 14 : 20, letterSpacing: isWord ? 0.5 : 0 }}
+        >{code}</span>
+        <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-sm font-bold flex-1">{tr(DR_CODES[code].fa)}</span>
+      </div>
+      {admin && (
+        <div className="flex items-center gap-2 flex-wrap" style={{ borderTop: "1px dashed #3a3840", paddingTop: 8 }}>
+          <span style={{ ...F, color: admin.has ? "#4DA3FF" : "#8A8790" }} className="text-[11px] font-bold flex-1">
+            {admin.has ? "🔊 فایل صوتی دارد" : "بدون فایل صوتی"}
+          </span>
+          {admin.has && (
+            <button disabled={admin.busy} onClick={admin.onPlay} style={{ ...sm, background: "#1d2530", color: "#CFE3FF", border: "1px solid rgba(77,163,255,0.5)" }}>▶ پخش</button>
+          )}
+          <button disabled={admin.busy} onClick={admin.onUpload} style={{ ...sm, background: "#F3EEE6", color: "#0B0B0D", opacity: admin.busy ? 0.6 : 1 }}>
+            {admin.busy ? "..." : admin.has ? "جایگزینی" : "بارگذاری صدا"}
+          </button>
+          {admin.has && (
+            <button disabled={admin.busy} onClick={admin.onDelete} style={{ ...sm, background: "#3a1418", color: "#FF6B76" }}>حذف</button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
-function DrillsScreen({ onBack }) {
+function DrillsScreen({ onBack, isAdmin, authToken }) {
   const [view, setView] = useState("hub"); // hub | guard | punch | move | mix
   const [cfg, setCfg] = useState(DR_DEFAULT_CFG);
   const [run, setRun] = useState(null); // { section, lv, min, audio }
   const [loaded, setLoaded] = useState(false);
+  const [audioMap, setAudioMap] = useState(null); // فایل‌های صوتی آپلودشده‌ی ادمین
+  const [busyCode, setBusyCode] = useState("");
+  const [adminMsg, setAdminMsg] = useState("");
+  const audioMapRef = useRef(null);
+  audioMapRef.current = audioMap;
+  const previewRef = useRef(null);
   const cfgRef = useRef(cfg);
   cfgRef.current = cfg;
   const viewRef = useRef(view);
@@ -4875,6 +4941,88 @@ function DrillsScreen({ onBack }) {
     return () => { alive = false; };
   }, []);
 
+  // لیست فایل‌های صوتی ادمین: از سرور؛ اگه اینترنت نبود از آخرین نسخه‌ی ذخیره‌شده روی گوشی
+  useEffect(() => {
+    let alive = true;
+    apiFetchDrillAudio().then(async (m) => {
+      if (!alive) return;
+      if (m) {
+        setAudioMap(m);
+        AppStorage.set(DR_AUDIO_MAP_KEY, JSON.stringify(m));
+      } else {
+        try {
+          const v = await AppStorage.get(DR_AUDIO_MAP_KEY);
+          if (alive && v) setAudioMap(JSON.parse(v));
+        } catch {}
+      }
+    });
+    return () => { alive = false; if (previewRef.current) previewRef.current.close(); };
+  }, []);
+
+  const saveAudioMap = (m) => {
+    setAudioMap(m);
+    AppStorage.set(DR_AUDIO_MAP_KEY, JSON.stringify(m));
+  };
+  const pickAudio = (code) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus";
+    input.onchange = async () => {
+      const f = input.files && input.files[0];
+      if (!f) return;
+      setAdminMsg("");
+      if (f.size > DR_AUDIO_MAX_BYTES) { setAdminMsg("حجم فایل صوتی بیشتر از ۵ مگابایته؛ یه فایل کوتاه‌تر بذار"); return; }
+      setBusyCode(code);
+      try {
+        const url = await apiUploadDrillAudio(code, f, authToken);
+        saveAudioMap({ ...(audioMapRef.current || {}), [code]: url });
+        setAdminMsg(`صدای کد ${code} ذخیره شد ✓`);
+      } catch (e) { setAdminMsg(e.message || "خطا"); }
+      finally { setBusyCode(""); }
+    };
+    input.click();
+  };
+  const delAudio = async (code) => {
+    setAdminMsg("");
+    setBusyCode(code);
+    try {
+      await apiDeleteDrillAudio(code, authToken);
+      const m = { ...(audioMapRef.current || {}) };
+      delete m[code];
+      saveAudioMap(m);
+      setAdminMsg(`صدای کد ${code} حذف شد`);
+    } catch (e) { setAdminMsg(e.message || "خطا"); }
+    finally { setBusyCode(""); }
+  };
+  const playAudio = async (code) => {
+    setAdminMsg("");
+    if (previewRef.current) previewRef.current.close();
+    const a = makeDrillAudio(audioMapRef.current);
+    previewRef.current = a;
+    a.unlock();
+    setBusyCode(code);
+    await a.preload([code]);
+    setBusyCode("");
+    if (!a.has(code)) { setAdminMsg("این فایل پخش نشد؛ فرمت mp3 یا m4a رو امتحان کن"); return; }
+    a.play(code, DR_CODES[code].cat);
+  };
+  const adminFor = (code) => isAdmin ? {
+    has: Boolean(audioMap && audioMap[code]),
+    busy: busyCode === code,
+    onUpload: () => pickAudio(code),
+    onDelete: () => delAudio(code),
+    onPlay: () => playAudio(code),
+  } : null;
+  const adminNote = isAdmin ? (
+    <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "#17161A", border: "1px dashed #F3EEE6" }}>
+      <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-xs font-black mb-1">صدای کدها (فقط ادمین)</div>
+      <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#CFC9BF" }} className="text-[11px] leading-5">
+        زیر هر کد می‌تونی فایل صوتی همون کد رو بارگذاری کنی. فرمت‌های مجاز: mp3، m4a، wav و ogg. حداکثر حجم ۵ مگابایت؛ فایل کوتاه و بدون سکوتِ اول و آخر باشه. همه‌ی کاربرا همین صدا رو می‌شنون. کدی که صدا نداشته باشه، بوق پخش می‌کنه.
+      </div>
+      {adminMsg && <div style={{ fontFamily: "Vazirmatn, sans-serif", color: adminMsg.indexOf("✓") >= 0 ? "#4DA3FF" : "#FF6B76" }} className="text-xs font-bold mt-2">{adminMsg}</div>}
+    </div>
+  ) : null;
+
   const update = (patch) => {
     const next = { ...cfgRef.current, ...patch };
     setCfg(next);
@@ -4893,7 +5041,7 @@ function DrillsScreen({ onBack }) {
   }, []);
 
   const startRun = (section) => {
-    const audio = makeDrillAudio();
+    const audio = makeDrillAudio(audioMapRef.current);
     audio.unlock(); // باید داخل کلیک کاربر باشه تا گوشی اجازه‌ی پخش صدا بده
     const c = cfgRef.current;
     setRun({ section, lv: section === "guard" ? 0 : c[section].lv, min: section === "guard" ? 1 : c[section].min, audio });
@@ -4936,18 +5084,19 @@ function DrillsScreen({ onBack }) {
           <p style={{ ...F, color: "#F3EEE6" }} className="text-[13px] leading-7">{tr(sec.desc)}</p>
         </div>
 
+        {adminNote}
         <div className="flex flex-col gap-2 mb-3">
           {sec.id === "mix" ? (
             <>
               {[["guard", "کدهای گارد", ["BACK", "PEEK", "PHILLY"]], ["punch", "کدهای ضربات", ["1", "2", "3", "4", "5", "6", "7", "8"]], ["move", "کدهای جابجایی", ["A", "B", "C", "D"]]].map(([k, t, list]) => (
                 <div key={k} className="flex flex-col gap-2">
                   <div style={{ ...F, color: DR_CAT_COLOR[k] === "#17161A" ? "#F3EEE6" : DR_CAT_COLOR[k] === "#1C6FD1" ? "#4DA3FF" : "#FF5A64" }} className="text-xs font-black mt-1">{tr(t)}</div>
-                  {list.map((c) => <DrillCodeRow key={c} code={c} />)}
+                  {list.map((c) => <DrillCodeRow key={c} code={c} admin={adminFor(c)} />)}
                 </div>
               ))}
             </>
           ) : (
-            sec.codes.map((c) => <DrillCodeRow key={c} code={c} />)
+            sec.codes.map((c) => <DrillCodeRow key={c} code={c} admin={adminFor(c)} />)
           )}
         </div>
 
@@ -5047,6 +5196,17 @@ function DrillsScreen({ onBack }) {
           {tr("این تمرینات برای بعد از اتمام مراحل تمرین‌های ویدیویی دوره A هستند. قبل از یادگیری تمرینات، از تمرین کردن در این بخش خودداری فرمایید.")}
         </p>
       </div>
+
+      {isAdmin && (
+        <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "#17161A", border: "1px dashed #F3EEE6" }}>
+          <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-xs font-black">
+            صدای کدها (فقط ادمین): {DR_ALL_CODES.filter((c) => audioMap && audioMap[c]).length} از {DR_ALL_CODES.length} کد صدا دارن
+          </div>
+          <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#CFC9BF" }} className="text-[11px] leading-5 mt-1">
+            برای بارگذاری صدا، وارد هر بخش شو؛ زیر هر کد دکمه‌ی «بارگذاری صدا» هست.
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-col gap-2.5">
         {DR_SECTIONS.map((s) => (
@@ -13784,7 +13944,7 @@ function App() {
             <TimerScreen onBack={() => { setStep("home"); setMenuOpen(true); }} />
           )}
           {step === "drills" && (
-            <DrillsScreen onBack={() => { setStep("home"); setMenuOpen(true); }} />
+            <DrillsScreen isAdmin={Boolean(authUser?.isAdmin)} authToken={authToken} onBack={() => { setStep("home"); setMenuOpen(true); }} />
           )}
           {step === "info-gear" && (
             <InfoScreen
