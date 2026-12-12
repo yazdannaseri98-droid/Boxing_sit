@@ -217,11 +217,14 @@ const ARENA_BG_5 = "assets/arena-bg-5.jpg";
 
 // بر اساس اسم صفحه، یکی از عکس‌های رینگ رو برای پس‌زمینه انتخاب می‌کنه - برای تنوع بین بخش‌های مختلف اپ
 const HOME_BG_SRC = "assets/home-bg.jpg"; // پس‌زمینه‌ی قرمز-مشکی صفحه‌ی هوم
+// صفحه‌هایی که توی هوم دکمه‌ی میانبر دارن، همون پس‌زمینه‌ی هوم رو دارن
+const HOME_SHORTCUT_STEPS = ["drills", "programs", "journey", "timer", "boxsci"];
+const usesHomeBg = (step) => step === "home" || HOME_SHORTCUT_STEPS.includes(step);
 function getScreenBackground(step) {
   if (step === "splash" || step === "signup" || step === "otp") return ARENA_BG_1;
   if (step?.startsWith("curriculum-") || step === "lesson") return ARENA_BG_3;
   if (step === "subscription") return ARENA_BG_4;
-  if (step === "home") return HOME_BG_SRC; // صفحه‌ی هوم: همان پس‌زمینه‌ی اختصاصی هوم (بالای صفحه هم همین عکس است)
+  if (usesHomeBg(step)) return HOME_BG_SRC; // صفحه‌ی هوم: همان پس‌زمینه‌ی اختصاصی هوم (بالای صفحه هم همین عکس است)
   return ARENA_BG_5; // پروفایل، صفحات اطلاعاتی، پشتیبانی، پنل ادمین و بقیه
 }
 const SPLASH_LOGO_SRC = "assets/logo.png";
@@ -1615,6 +1618,49 @@ function WifiOffIcon({ className }) {
 }
 
 // نوار هشدار اینترنت: بالای همه‌ی صفحه‌ها (جزو چینش صفحه‌ست؛ روی دکمه‌ها نمی‌افته)
+// ---------- تمرین فقط با اینترنت خوب شروع می‌شه ----------
+const TRAIN_PING_MS = 3500; // اگه سرور دیرتر از این جواب بده، اینترنت «ضعیف» حساب می‌شه
+async function netReadyForTraining() {
+  if (DEMO_MODE) return true;
+  const ok = await pingServer(TRAIN_PING_MS);
+  return ok && computeConnectivityState() === "ok";
+}
+
+function useTrainGate() {
+  const [status, setStatus] = useState(""); // "" | checking | fail
+  const busyRef = useRef(false);
+  const aliveRef = useRef(true);
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
+  const run = async (onOk, onFail) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setStatus("checking");
+    const ok = await netReadyForTraining();
+    busyRef.current = false;
+    if (!aliveRef.current) return;
+    setStatus(ok ? "" : "fail");
+    if (ok) onOk(); else if (onFail) onFail();
+  };
+  const F = { fontFamily: "Vazirmatn, sans-serif" };
+  const node = status && (
+    <div role="alertdialog" data-testid={"train-gate-" + status} dir={APP_DIR} className="fixed inset-0 flex items-center justify-center px-6" style={{ zIndex: 80, background: "rgba(0,0,0,0.8)" }}>
+      <div className="w-full rounded-2xl p-5 text-center flex flex-col items-center" style={{ maxWidth: 320, background: "#17161A", border: "1px solid #D91E2B" }}>
+        {status === "checking" ? (
+          <div style={{ ...F, color: "#F3EEE6" }} className="text-sm font-black">{tr("در حال بررسی اینترنت…")}</div>
+        ) : (
+          <>
+            <WifiOffIcon className="w-10 h-10" style={{ color: "#D91E2B" }} />
+            <div style={{ ...F, color: "#F3EEE6" }} className="text-base font-black mt-2">{tr("تمرین شروع نشد")}</div>
+            <div style={{ ...F, color: "#F3EEE6" }} className="text-sm leading-7 mt-1 mb-4">{tr("اینترنت ضعیف یا قطع است. بعد از بهتر شدن اینترنت دوباره امتحان کن. اگه فیلترشکن روشنه، خاموشش کن.")}</div>
+            <button onClick={() => setStatus("")} className="w-full rounded-xl py-3 text-sm font-bold" style={{ ...F, background: "#D91E2B", color: "#fff" }}>{tr("باشه")}</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+  return { run, fail: () => setStatus("fail"), node };
+}
+
 function NetworkBanner() {
   const state = useConnectivity();
   const prevRef = useRef(state);
@@ -4714,6 +4760,7 @@ function makeDrillAudio(urlMap, musicInfo) {
     // مدت فایل صوتی (ثانیه)؛ اگه فایلی نباشه ۰
     dur(code) { return bufs[code] ? bufs[code].duration : 0; },
     has(code) { return Boolean(bufs[code]); },
+    missing(codes) { return codes.filter((x) => urlMap && urlMap[x] && !bufs[x]); },
     play(code, cat) {
       const c = get();
       if (!c) return;
@@ -4768,7 +4815,7 @@ function MenuDrillIcon({ className, style }) {
 }
 
 // ---------- صفحه‌ی سفید تمرین ----------
-function DrillRun({ section, levelIdx, minutes, gap, sound, meaning, audio, onExit }) {
+function DrillRun({ section, levelIdx, minutes, gap, sound, meaning, audio, onExit, onNetFail }) {
   const lv = section === "guard" ? DR_GUARD : (typeof gap === "number" ? { ...DR_LEVELS[section][levelIdx], gap } : DR_LEVELS[section][levelIdx]);
   const totalMs = (section === "guard" ? DR_GUARD.fixedMinutes : minutes) * 60000;
   const PREP_MS = 5000;
@@ -4830,7 +4877,12 @@ function DrillRun({ section, levelIdx, minutes, gap, sound, meaning, audio, onEx
     const codes = section === "guard" ? ["BACK", "PEEK", "PHILLY"] : section === "punch" ? ["1", "2", "3", "4", "5", "6", "7", "8"] : section === "move" ? ["A", "B", "C", "D"] : DR_ALL_CODES;
     audio.unlock();
     audio.musicLoad(); // آهنگ پس‌زمینه در پس‌زمینه دانلود می‌شه و به‌محض آماده شدن شروع می‌کنه
-    audio.preload(codes).then(() => { if (alive) begin(); });
+    audio.preload(codes).then(() => {
+      if (!alive) return;
+      // صدای مربی کامل دانلود نشده ← به‌جای پخش بوق، تمرین اصلاً شروع نمی‌شه
+      if (soundRef.current && audio.missing(codes).length && onNetFail) onNetFail();
+      else begin();
+    });
     return () => {
       alive = false;
       modeRef.current = "idle";
@@ -5157,12 +5209,206 @@ function DrillCodeRow({ code, admin }) {
   );
 }
 
+// ---------- شدو ریتمیک: مربی با ریتم کف می‌زنه ----------
+const RH_CODE = "CLAP"; // کد فایل صدای کف روی سرور (همون مسیر صدای کدها)
+const RH_LEVELS = [
+  { name: "مبتدی", n: 4, max: 3, gap: 0.55, rest: 5 },
+  { name: "متوسط", n: 6, max: 4, gap: 0.45, rest: 7 },
+  { name: "پیشرفته", n: 8, max: 4, gap: 0.36, rest: 10 },
+];
+const RH_ICON = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 70 70"><rect width="70" height="70" rx="14" fill="#1a0a0c" stroke="#D91E2B" stroke-width="3"/><g fill="#F3EEE6"><circle cx="14" cy="35" r="5"/><circle cx="26" cy="35" r="5"/><circle cx="44" cy="35" r="5"/><circle cx="56" cy="35" r="5"/></g><path d="M10 52h50M10 18h50" stroke="#FF4A57" stroke-width="3" stroke-linecap="round"/></svg>');
+// همه‌ی شکل‌های تقسیم n کف به دسته‌های ۱ تا max تایی
+function rhShapes(n, max) {
+  if (n === 0) return [[]];
+  const out = [];
+  for (let k = 1; k <= Math.min(max, n); k++) rhShapes(n - k, max).forEach((rest) => out.push([k, ...rest]));
+  return out;
+}
+function rhPick(level, prev) {
+  const all = rhShapes(level.n, level.max).filter((x) => x.join() !== (prev || []).join() && x.filter((k) => k === 1).length <= level.n / 2);
+  return all[Math.floor(Math.random() * all.length)];
+}
+function rhSynth(ctx) { // اگه ادمین هنوز فایلی نذاشته
+  const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.09), ctx.sampleRate);
+  const d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 5);
+  return b;
+}
+function rhLead(buf) { // سکوت اول فایل رو رد کن تا ریتم دقیق بمونه
+  const d = buf.getChannelData(0);
+  let peak = 0;
+  for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+  let i = 0;
+  while (i < d.length && Math.abs(d[i]) < peak * 0.1) i++;
+  return i < d.length ? i / buf.sampleRate : 0;
+}
+
+function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
+  const [cfg, setCfg] = useState({ lv: 0, min: 2, gaps: RH_LEVELS.map((l) => l.gap), rests: RH_LEVELS.map((l) => l.rest) });
+  const [url, setUrl] = useState(null);
+  const [msg, setMsg] = useState("");
+  const [live, setLive] = useState(null); // { phase, combo, hit, left, restLeft }
+  const gate = useTrainGate();
+  const R = useRef({ ctx: null, buf: null, lead: 0, timer: null, srcs: [] });
+  const F = { fontFamily: "Vazirmatn, sans-serif" };
+  const lv = RH_LEVELS[cfg.lv], gap = cfg.gaps[cfg.lv], rest = cfg.rests[cfg.lv];
+  const locked = !isAdmin && !isPaid;
+
+  const stop = () => {
+    const r = R.current;
+    clearInterval(r.timer);
+    r.srcs.forEach((x) => { try { x.stop(); } catch {} });
+    try { r.ctx && r.ctx.close(); } catch {}
+    r.ctx = null; r.srcs = [];
+    try { window.Capacitor?.Plugins?.KeepAwake?.allowSleep?.(); r.lock?.release?.(); } catch {}
+    setLive(null);
+  };
+  useEffect(() => {
+    let alive = true;
+    AppStorage.get("rhythm-cfg").then((v) => { try { if (alive && v) setCfg(JSON.parse(v)); } catch {} });
+    apiFetchDrillAudio().then((m) => { if (alive && m) setUrl(m[RH_CODE] || null); });
+    return () => { alive = false; stop(); };
+  }, []);
+  useEffect(() => {
+    window.__rhyBack = () => { if (R.current.ctx) { stop(); return true; } return false; };
+    return () => { window.__rhyBack = null; };
+  }, []);
+  const update = (patch) => { const next = { ...cfg, ...patch }; setCfg(next); AppStorage.set("rhythm-cfg", JSON.stringify(next)); };
+  const setAt = (key, v) => update({ [key]: cfg[key].map((x, i) => (i === cfg.lv ? v : x)) });
+
+  const playAt = (t) => {
+    const r = R.current;
+    const src = r.ctx.createBufferSource();
+    src.buffer = r.buf;
+    src.connect(r.ctx.destination);
+    src.start(t, r.lead);
+    src.stop(t + 0.8);
+    r.srcs.push(src);
+  };
+  const loop = () => {
+    const r = R.current;
+    const total = cfg.min * 60;
+    let start = r.ctx.currentTime + 5, combo = null, times = [], until = start, phase = "prep";
+    r.timer = setInterval(() => {
+      const now = r.ctx.currentTime;
+      if (now >= until) {
+        if (phase !== "play") {
+          if (now - start >= total) { phase = "done"; clearInterval(r.timer); setLive((x) => ({ ...x, phase, left: 0 })); return; }
+          combo = rhPick(lv, combo);
+          r.srcs = [];
+          let t = now + 0.15;
+          times = [];
+          combo.forEach((k) => { for (let i = 0; i < k; i++) { times.push(t); playAt(t); t += gap; } t += 0.6; });
+          phase = "play";
+          until = times[times.length - 1] + 0.4;
+        } else { phase = "rest"; until = now + rest; }
+      }
+      setLive({ phase, combo, hit: times.filter((t) => t <= now).length, left: Math.max(0, total - Math.max(0, now - start)), restLeft: Math.ceil(until - now) });
+    }, 50);
+  };
+  const start = () => {
+    if (locked) { onSubscribe && onSubscribe(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AC(); // باید داخل لمس کاربر ساخته بشه
+    ctx.resume();
+    gate.run(async () => {
+      const m = await apiFetchDrillAudio();
+      try {
+        if (!m) throw new Error("net");
+        if (m[RH_CODE]) {
+          const res = await fetch(m[RH_CODE]);
+          if (!res.ok) throw new Error("net");
+          R.current.buf = await ctx.decodeAudioData(await res.arrayBuffer());
+        } else R.current.buf = rhSynth(ctx);
+      } catch { ctx.close(); gate.fail(); return; }
+      R.current.ctx = ctx;
+      R.current.lead = rhLead(R.current.buf);
+      try { window.Capacitor?.Plugins?.KeepAwake?.keepAwake?.(); navigator.wakeLock?.request("screen").then((l) => { R.current.lock = l; }).catch(() => {}); } catch {}
+      setLive({ phase: "prep", combo: null, hit: 0, left: cfg.min * 60, restLeft: 5 });
+      loop();
+    }, () => ctx.close());
+  };
+  const pick = () => {
+    const input = document.createElement("input");
+    input.type = "file"; input.accept = "audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus";
+    input.onchange = async () => {
+      const f = input.files && input.files[0];
+      if (!f) return;
+      setMsg("…");
+      try { setUrl(await apiUploadDrillAudio(RH_CODE, f, authToken)); setMsg("صدای کف ذخیره شد ✓"); }
+      catch (e) { setMsg(e.message || "خطا"); }
+    };
+    input.click();
+  };
+  const remove = async () => {
+    try { await apiDeleteDrillAudio(RH_CODE, authToken); setUrl(null); setMsg("صدا حذف شد"); }
+    catch (e) { setMsg(e.message || "خطا"); }
+  };
+
+  if (live) {
+    let n = 0;
+    return (
+      <div dir={APP_DIR} className="fixed inset-0 flex flex-col items-center justify-between px-5 py-10" style={{ zIndex: 60, background: "#0B0B0D", ...F, color: "#F3EEE6" }}>
+        <div className="text-4xl font-black">{fmtMMSS(live.left)}</div>
+        <div className="flex flex-col items-center gap-6">
+          <div dir="ltr" className="flex flex-wrap justify-center gap-7">
+            {(live.combo || []).map((k, g) => (
+              <span key={g} className="flex gap-2">
+                {Array.from({ length: k }, (_, i) => { const on = n++ < live.hit; return <span key={i} style={{ width: 26, height: 26, borderRadius: 13, background: on ? "#FF4A57" : "#2a292e" }} />; })}
+              </span>
+            ))}
+          </div>
+          <div className="text-2xl font-black text-center">
+            {live.phase === "prep" ? `${tr("آماده شو")} ${live.restLeft}` : live.phase === "rest" ? `${tr("مکث")} ${live.restLeft}` : live.phase === "done" ? tr("تمرین تموم شد") : tr("بزن!")}
+          </div>
+        </div>
+        <button onClick={stop} className="w-full rounded-2xl py-4 text-lg font-black" style={{ background: "#D91E2B", color: "#fff" }}>{live.phase === "done" ? tr("باشه") : tr("پایان تمرین")}</button>
+      </div>
+    );
+  }
+  const small = { ...F, borderRadius: 8, padding: "6px 12px", fontSize: 12, fontWeight: 800, background: "#F3EEE6", color: "#0B0B0D" };
+  return (
+    <div className="flex-1 overflow-y-auto px-5 pt-3 pb-8" dir={APP_DIR} style={{ ...F, color: "#F3EEE6" }}>
+      {gate.node}
+      <div className="flex items-center justify-between mb-3">
+        <button onClick={onBack} style={small}>{tr("› بازگشت")}</button>
+        <h1 className="text-lg font-black">{tr("شدو ریتمیک")}</h1>
+      </div>
+      <div className="rounded-xl px-4 py-3 mb-3 text-sm leading-7" style={{ background: "#17161A", border: "1px solid #D91E2B" }}>
+        {tr("مربی با ریتم کف می‌زند. هر کف یک حرکت است و مکث کوتاه، دسته‌ها را از هم جدا می‌کند. با همین تعداد و ریتم، ترکیب دلخواه خودت را سایه‌زنی کن: ضربه، دفاع یا جابه‌جایی.")}
+        <div className="mt-1" style={{ color: "#F5C84B" }}>{tr("مثلاً دو کف، مکث، سه کف: دو ضربه، مکث، سه ضربه. بعد از هر ترکیب به گارد برگرد و برای بعدی آماده شو.")}</div>
+      </div>
+      <div className="flex gap-2 mb-3">
+        {RH_LEVELS.map((l, i) => (
+          <button key={l.name} onClick={() => update({ lv: i })} className="flex-1 rounded-xl py-2.5 text-sm font-black" style={{ ...F, background: cfg.lv === i ? "#D91E2B" : "#17161A", color: "#fff", border: "1px solid #3a3840" }}>
+            {tr(l.name)}<div style={{ fontSize: 10 }}>{tr("{n} کد", { n: l.n })}</div>
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-col gap-2 mb-4">
+        <TimerStepper label={tr("مدت تمرین")} value={cfg.min} min={1} max={5} step={1} format={(v) => tr("{n} دقیقه", { n: v })} onChange={(v) => update({ min: v })} />
+        <TimerStepper label={tr("فاصله‌ی بین کف‌ها")} value={Math.round(gap * 100)} min={25} max={90} step={5} format={(v) => tr("{n} ثانیه", { n: (v / 100).toFixed(2) })} onChange={(v) => setAt("gaps", v / 100)} />
+        <TimerStepper label={tr("مکث بعد از هر ترکیب")} value={rest} min={5} max={10} step={1} format={(v) => tr("{n} ثانیه", { n: v })} onChange={(v) => setAt("rests", v)} />
+      </div>
+      <button onClick={start} className="w-full py-4 text-lg" style={{ ...F, background: "#D91E2B", color: "#fff", borderRadius: 16, fontWeight: 900 }}>{locked ? "🔒 " + tr("خرید اشتراک") : "▶ " + tr("شروع تمرین")}</button>
+      {isAdmin && (
+        <div className="rounded-xl p-3 mt-4" style={{ background: "#17161A", border: "1px dashed #F3EEE6" }}>
+          <div className="text-xs font-black mb-2">صدای کف زدن (فقط ادمین): {url ? "فایل بارگذاری شده" : "هنوز فایلی نیست؛ صدای پیش‌فرض پخش می‌شه"}</div>
+          <div className="flex gap-2"><button onClick={pick} style={small}>{url ? "جایگزینی" : "بارگذاری صدا"}</button>{url && <button onClick={remove} style={small}>حذف</button>}</div>
+          <div className="text-[11px] mt-2">فقط صدای یک کف کوتاه بذار. {msg}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, onSubscribe }) {
   // فقط بخش اول (گارد و فاصله) رایگانه؛ بقیه برای دیدن باز هستن ولی شروع تمرین‌شون به اشتراک وصله
   const lockedSec = (id) => id !== "guard" && !isAdmin && !isPaid;
   const [view, setView] = useState("menu"); // menu | cond | hub | guard | punch | move | mix
   const [cfg, setCfg] = useState(DR_DEFAULT_CFG);
   const [run, setRun] = useState(null); // { section, lv, min, audio }
+  const gate = useTrainGate();
   const [loaded, setLoaded] = useState(false);
   const [audioMap, setAudioMap] = useState(null); // فایل‌های صوتی آپلودشده‌ی ادمین
   const [busyCode, setBusyCode] = useState("");
@@ -5407,6 +5653,7 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, onSubscribe })
       if (runRef.current) { runRef.current.audio.close(); setRun(null); return true; }
       if (viewRef.current === "cond") { if (!(window.__condBack && window.__condBack())) setView("menu"); return true; }
       if (viewRef.current === "hub") { setView("menu"); return true; }
+      if (viewRef.current === "rhythm") { if (!(window.__rhyBack && window.__rhyBack())) setView("menu"); return true; }
       if (viewRef.current !== "menu") { setView("hub"); return true; }
       return false;
     };
@@ -5417,14 +5664,21 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, onSubscribe })
     if (lockedSec(section)) { onSubscribe && onSubscribe(); return; }
     const c = cfgRef.current;
     const mi = musicRef.current;
-    const audio = makeDrillAudio(audioMapRef.current, c.sound && c.music && mi && mi.url ? mi : null);
+    const urls = { ...(audioMapRef.current || {}) };
+    const audio = makeDrillAudio(urls, c.sound && c.music && mi && mi.url ? mi : null);
     audio.unlock(); // باید داخل کلیک کاربر باشه تا گوشی اجازه‌ی پخش صدا بده
-    setRun({
-      section, audio,
-      lv: section === "guard" ? 0 : c[section].lv,
-      min: section === "guard" ? 1 : c[section].min,
-      gap: section === "guard" ? null : drGapOf(section, c[section].lv, c[section].gaps),
-    });
+    gate.run(async () => {
+      // اگه لیست صداهای مربی هنوز نیومده، قبل از شروع بگیرش؛ بدون اون تمرین شروع نمی‌شه
+      const m = audioMapRef.current || (await apiFetchDrillAudio());
+      if (!m && !DEMO_MODE) { audio.close(); gate.fail(); return; }
+      Object.assign(urls, m || {});
+      setRun({
+        section, audio,
+        lv: section === "guard" ? 0 : c[section].lv,
+        min: section === "guard" ? 1 : c[section].min,
+        gap: section === "guard" ? null : drGapOf(section, c[section].lv, c[section].gaps),
+      });
+    }, () => audio.close());
   };
   const exitRun = () => {
     if (runRef.current) runRef.current.audio.close();
@@ -5455,9 +5709,13 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, onSubscribe })
         <HmShortcuts items={[
           { key: "cond", ice: true, locked: !condOpen, label: tr("کاندیشنینگ بوکس"), img: "assets/prog-boxing.webp", onClick: () => (condOpen ? setView("cond") : onSubscribe && onSubscribe()) },
           { key: "callout", ice: true, label: tr("کال‌اوت بوکس"), img: "assets/sc-drills.webp?v=37", onClick: () => setView("hub") },
+          { key: "rhythm", ice: true, label: tr("شدو ریتمیک"), img: RH_ICON, onClick: () => setView("rhythm") },
         ]} />
       </div>
     );
+  }
+  if (view === "rhythm") {
+    return <RhythmScreen isAdmin={isAdmin} authToken={authToken} isPaid={isPaid} onSubscribe={onSubscribe} onBack={() => setView("menu")} />;
   }
   if (view === "cond") {
     return <ProgramsScreen solo initialCat="boxing" isAdmin={isAdmin} authToken={authToken} plan={plan} onSubscribe={onSubscribe} onBack={() => setView("menu")} />;
@@ -5477,8 +5735,9 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, onSubscribe })
     };
     return (
       <div className="flex-1 overflow-y-auto px-5 pt-3 pb-8" dir={APP_DIR}>
+        {gate.node}
         {run && (
-          <DrillRun section={run.section} levelIdx={run.lv} minutes={run.min} gap={run.gap} sound={cfg.sound} meaning={cfg.meaning} audio={run.audio} onExit={exitRun} />
+          <DrillRun section={run.section} levelIdx={run.lv} minutes={run.min} gap={run.gap} sound={cfg.sound} meaning={cfg.meaning} audio={run.audio} onExit={exitRun} onNetFail={() => { exitRun(); gate.fail(); }} />
         )}
         <div className="flex items-center justify-between mb-3">
           {backBtn(() => setView("hub"))}
@@ -8003,6 +8262,7 @@ function ProgramPlayer({ title, steps, onExit, extra, exVideos, onComplete }) {
   const buzz = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch {} };
   const setM = (m) => { modeRef.current = m; setMode(m); };
   const completedRef = useRef(false);
+  const gate = useTrainGate();
   useEffect(() => { if (mode === "done" && !completedRef.current) { completedRef.current = true; onComplete && onComplete(); } }, [mode]);
 
   const enter = (i) => {
@@ -8036,7 +8296,7 @@ function ProgramPlayer({ title, steps, onExit, extra, exVideos, onComplete }) {
 
   useEffect(() => () => { modeRef.current = "idle"; try { audioRef.current && audioRef.current.close(); } catch {} }, []);
 
-  const start = () => { beep((a) => a.unlock()); enter(0); setM("running"); };
+  const start = () => { beep((a) => a.unlock()); gate.run(() => { enter(0); setM("running"); }); };
   const pause = () => { endRef.current = endRef.current - Date.now(); setM("paused"); };   // باقیمونده رو نگه می‌داره
   const resume = () => { beep((a) => a.unlock()); endRef.current = Date.now() + endRef.current; setM("running"); };
   const skip = () => { const n = idxRef.current + 1; if (n >= steps.length) { setM("done"); setLeft(0); beep((a) => a.bell(3)); } else enter(n); };
@@ -8109,6 +8369,7 @@ function ProgramPlayer({ title, steps, onExit, extra, exVideos, onComplete }) {
         )}
       </div>
       {extra}
+      {gate.node}
     </div>
   );
 }
@@ -8208,6 +8469,11 @@ function ProgramsScreen({ onBack, isAdmin, authToken, plan, onSubscribe, initial
   const [cat, setCat] = useState(initC && canOpen(initC) ? initC : null);
   const [prog, setProg] = useState(null);
   const [playing, setPlaying] = useState(false);
+  const gate = useTrainGate();
+  const startProgram = () => gate.run(() => {
+    apiFetchExerciseVideos().then((m) => { if (m) setExVideos(m); }); // اگه قبلاً به‌خاطر نت ضعیف نیومده بودن
+    setPlaying(true);
+  });
   // دکمه‌ی بازگشت گوشی داخل «تمرینات پیشرفته»: مرحله‌به‌مرحله برگرده
   useEffect(() => {
     if (!solo) return;
@@ -8260,7 +8526,8 @@ function ProgramsScreen({ onBack, isAdmin, authToken, plan, onSubscribe, initial
           />
         )}
         <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-[11px] leading-5 mb-4">{PG_SAFETY}</div>
-        <button onClick={() => setPlaying(true)} className="w-full rounded-xl py-3.5 text-sm font-bold" style={{ fontFamily: "Vazirmatn, sans-serif", background: `linear-gradient(135deg, ${cat.color}, ${cat.color}CC)`, color: "#fff", boxShadow: `0 0 18px ${cat.color}77` }}>شروع تمرین</button>
+        {gate.node}
+        <button onClick={startProgram} className="w-full rounded-xl py-3.5 text-sm font-bold" style={{ fontFamily: "Vazirmatn, sans-serif", background: `linear-gradient(135deg, ${cat.color}, ${cat.color}CC)`, color: "#fff", boxShadow: `0 0 18px ${cat.color}77` }}>شروع تمرین</button>
       </div>
     );
   }
@@ -8808,6 +9075,7 @@ function JourneyScreen({ onBack, authToken, isGuest, isAdmin, plan, accountId, o
   const stateRef = useRef({});
   stateRef.current = { cfg, done, res, blk };
   useEffect(() => { let alive = true; apiFetchExerciseVideos().then((m) => { if (alive && m) setExVideos(m); }); return () => { alive = false; }; }, []);
+  const gate = useTrainGate();
   useEffect(() => {
     let alive = true;
     jrLoadState(accountId, authToken, isGuest).then((o) => {
@@ -8878,6 +9146,7 @@ function JourneyScreen({ onBack, authToken, isGuest, isAdmin, plan, accountId, o
     const setR = (f, v) => { const nr = { ...res, [key]: { ...(res[key] || {}), [f]: v } }; setRes(nr); save(cfg, done, nr, blk); };
     return (
       <div className="flex-1 overflow-y-auto px-5 pt-3 pb-8" dir={APP_DIR}>
+        {gate.node}
         <div className="mb-3">{btn(() => setSel(null), "› بازگشت")}</div>
         <div style={{ ...JR_FONT, color: col }} className="text-xs font-black mb-1">{isGold ? "جلسه‌ی ویژه" : `روز ${jrFa(day.n)} • ${day.weekday}`}{isDone ? " • ✓ انجام شد" : ""}</div>
         <div style={{ ...JR_FONT, color: "#F3EEE6" }} className="text-lg font-black mb-1">{day.title}</div>
@@ -8897,7 +9166,7 @@ function JourneyScreen({ onBack, authToken, isGuest, isAdmin, plan, accountId, o
                   <span style={{ ...JR_FONT, color: "#F3EEE6" }} className="text-[11px]">{`${jrFa(b.minutes)} دقیقه`}</span>
                 </div>
                 <div style={{ ...JR_FONT, color: "#F3EEE6" }} className="text-[11px] leading-5 mb-2">{names.slice(0, 7).join(" • ")}{names.length > 7 ? " ..." : ""}</div>
-                <button onClick={() => setPlay({ block: b, i, s: sel })} className="w-full rounded-lg py-2 text-xs font-bold" style={{ ...JR_FONT, background: `color-mix(in srgb, ${ok ? "#3DE08A" : col} 13%, #17161A)`, color: ok ? "#3DE08A" : col, border: `1px solid ${ok ? "#3DE08A" : col}` }}>{ok ? "تکرار این بخش ▶" : "شروع این بخش ▶"}</button>
+                <button onClick={() => gate.run(() => { apiFetchExerciseVideos().then((m) => { if (m) setExVideos(m); }); setPlay({ block: b, i, s: sel }); })} className="w-full rounded-lg py-2 text-xs font-bold" style={{ ...JR_FONT, background: `color-mix(in srgb, ${ok ? "#3DE08A" : col} 13%, #17161A)`, color: ok ? "#3DE08A" : col, border: `1px solid ${ok ? "#3DE08A" : col}` }}>{ok ? "تکرار این بخش ▶" : "شروع این بخش ▶"}</button>
               </div>
             );
           })}
@@ -14593,7 +14862,7 @@ function App() {
           }
         `}</style>
         <IosInstallHint />
-        <PhoneMock bgImage={getScreenBackground(step)} fullBg={step === "home"} pencil={!(step === "home" || step === "subscription" || step === "profile" || step === "lesson" || (typeof step === "string" && step.startsWith("curriculum-")))}>
+        <PhoneMock bgImage={getScreenBackground(step)} fullBg={usesHomeBg(step)} pencil={!(usesHomeBg(step) || step === "subscription" || step === "profile" || step === "lesson" || (typeof step === "string" && step.startsWith("curriculum-")))}>
           <TopNotch />
           <NetworkBanner />
           {bootGate === "offline" ? (
