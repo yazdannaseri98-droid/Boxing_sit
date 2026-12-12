@@ -16,6 +16,11 @@
   <script src="vendor-tailwind.js"></script>
   <script src="vendor-react.js"></script>
   <style>
+    /* بدون بک‌لایت/درخشش: همه‌ی سایه‌ها و نورهای رنگی خاموش */
+    *, *::before, *::after { box-shadow: none !important; text-shadow: none !important; }
+    [style*="drop-shadow"] { filter: none !important; }
+    /* استثنا: لایت فعال یخی دکمه‌های «تمرینات پیشرفته» */
+    .hm-ice { box-shadow: 0 0 8px rgba(155,227,255,0.95), 0 0 22px rgba(77,184,255,0.65), inset 0 0 16px rgba(155,227,255,0.3) !important; }
     html, body { margin: 0; padding: 0; height: 100%; background: #0B0B0D; overscroll-behavior: none; }
     #root { min-height: 100%; }
 

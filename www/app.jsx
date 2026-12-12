@@ -1279,7 +1279,7 @@ async function apiSetChapterTitle(key, title, token) {
 // ---------- پشتیبانی / تیکت ----------
 // نسخه‌ی خلاصه‌شده‌ی ربات پشتیبانی، فقط برای تست توی حالت DEMO (نسخه‌ی اصلی و کامل‌تر روی خود سرور پیاده‌سازی شده)
 const DEMO_BOT_RULES = [
-  { keywords: ["قیمت", "هزینه", "چقدر", "تومان"], answer: "اشتراک دوره اول و دوم هرکدوم ۱,۴۹۰,۰۰۰ تومان و ۱۲ ماه اعتبار دارن. دوره اول فصل‌های پایه رو باز می‌کنه، دوره دوم فصل‌های تخصصی رو." },
+  { keywords: ["قیمت", "هزینه", "چقدر", "تومان"], answer: "اشتراک‌های دوره A: طلایی ۱,۴۹۰,۰۰۰ تومان (۱۲ ماه)، نقره‌ای ۶۹۹,۰۰۰ تومان (۶ ماه) و برنزی ۴۹۹,۰۰۰ تومان (۳ ماه). هر سه دسترسی یکسانی به سه فصل دوره A می‌دن." },
   { keywords: ["دستگاه", "گوشی جدید", "همزمان"], answer: "هر حساب فقط روی یک گوشی همزمان فعاله." },
   { keywords: ["دانلود ویدیو", "بازنشر"], answer: "دانلود یا بازنشر ویدیوها مجاز نیست، فقط برای استفاده‌ی شخصی داخل اپه." },
   { keywords: ["سلام", "درود"], answer: "سلام! خوش اومدی 👋 چه کمکی از دستم برمیاد؟" },
@@ -1317,6 +1317,8 @@ const apiStartChat = (token, message) => supportApi(token, "chats", { method: "P
 const apiMyChat = (token, id) => supportApi(token, `chats/${id}`, { fallback: tr("دریافت گفتگو با خطا مواجه شد") });
 const apiChatSend = (token, id, message) => supportApi(token, `chats/${id}/messages`, { method: "POST", body: { message }, fallback: tr("ارسال پیام با خطا مواجه شد") });
 // ادمین
+const apiSupportDefaultMessage = async (token) => (await supportApi(token, "default-message", { fallback: "" })).message || "";
+const apiSaveSupportDefaultMessage = async (token, message) => (await supportApi(token, "admin/default-message", { method: "PUT", body: { message }, fallback: tr("ذخیره انجام نشد") })).message || "";
 const apiAdminChats = (token, status) => supportApi(token, `admin/chats?status=${status}`, { fallback: tr("دریافت لیست گفتگوها با خطا مواجه شد") });
 const apiAdminChat = (token, id) => supportApi(token, `admin/chats/${id}`, { fallback: tr("دریافت گفتگو با خطا مواجه شد") });
 const apiAdminChatReply = (token, id, message) => supportApi(token, `admin/chats/${id}/reply`, { method: "POST", body: { message }, fallback: tr("ارسال پاسخ با خطا مواجه شد") });
@@ -4775,6 +4777,7 @@ function DrillRun({ section, levelIdx, minutes, gap, sound, meaning, audio, onEx
   const [mode, setMode] = useState("load"); // load | prep | run | paused | done
   const [clock, setClock] = useState(0);
   const [shown, setShown] = useState(null);
+  const [draft, setDraft] = useState(null); // پیش‌نویس ترکیب فعلی: { combo: [...کدها], i: شاخص آخرین کد پخش‌شده (-1 = هنوز هیچ‌کدوم) }
   const [faded, setFaded] = useState(false);
   const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight });
   const modeRef = useRef("load");
@@ -4810,6 +4813,12 @@ function DrillRun({ section, levelIdx, minutes, gap, sound, meaning, audio, onEx
     setShown(null);
     setFaded(false);
     setClock(0);
+    // ترکیب اول از قبل ساخته می‌شه تا پیش‌نویسش قبل از پخش کد اول دیده بشه
+    const st0 = S.current;
+    st0.combo = drNextCombo(section, lv, null, st0.stats);
+    st0.prev = st0.combo;
+    st0.i = 0;
+    setDraft({ combo: st0.combo, i: -1 });
     setM("prep");
     audio.musicStart();
     acquireLock();
@@ -4838,12 +4847,13 @@ function DrillRun({ section, levelIdx, minutes, gap, sound, meaning, audio, onEx
     return () => window.removeEventListener("resize", on);
   }, []);
 
-  const fire = (code, i, n) => {
+  const fire = (code, i, n, combo) => {
     const cat = DR_CODES[code].cat;
     if (soundRef.current) audio.play(code, cat);
     S.current.fired++;
     S.current.id++;
     setShown({ code, i, n, id: S.current.id });
+    setDraft({ combo, i });
     setFaded(false);
     if (fadeRef.current) clearTimeout(fadeRef.current);
     if (holdMs > 0) fadeRef.current = setTimeout(() => setFaded(true), holdMs);
@@ -4876,6 +4886,8 @@ function DrillRun({ section, levelIdx, minutes, gap, sound, meaning, audio, onEx
     const rt = cur - PREP_MS;
     if (rt >= totalMs) { finish(); return; }
     if (rt - st.nextAt > 1500) st.nextAt = rt; // اگه برنامه مدتی متوقف بوده، عقب‌افتاده‌ها پشت‌سرهم پخش نشن
+    // پیش‌نویس ترکیب بعدی کمی قبل از شروعش جایگزین می‌شه (نه همون لحظه‌ی آخرین کد، تا پر شدن آخرین کد دیده بشه)
+    if (st.swap && rt >= st.swap.at) { setDraft({ combo: st.swap.combo, i: -1 }); st.swap = null; }
     while (st.nextAt <= rt) {
       if (!st.combo || st.i >= st.combo.length) {
         st.combo = drNextCombo(section, lv, st.prev, st.stats);
@@ -4885,10 +4897,17 @@ function DrillRun({ section, levelIdx, minutes, gap, sound, meaning, audio, onEx
       const code = st.combo[st.i];
       const n = st.combo.length;
       const last = st.i === n - 1;
-      fire(code, st.i, n);
+      fire(code, st.i, n, st.combo);
       const d = audio.dur(code);
       st.i++;
+      const firedAt = st.nextAt;
       st.nextAt += Math.max(last ? lv.pause : lv.gap, d + (last ? 0.3 : 0.12)) * 1000;
+      if (last) {
+        st.combo = drNextCombo(section, lv, st.prev, st.stats);
+        st.prev = st.combo;
+        st.i = 0;
+        st.swap = { combo: st.combo, at: Math.max(firedAt + 1000, st.nextAt - 1800) };
+      }
     }
   };
 
@@ -5036,13 +5055,21 @@ function DrillRun({ section, levelIdx, minutes, gap, sound, meaning, audio, onEx
 
       {/* پایین: نقطه‌های پیشرفت ترکیب + دکمه‌ی توقف */}
       <div className="flex flex-col items-center" style={{ paddingBottom: 18, minHeight: 96 }}>
-        {mode === "run" && shown && shown.n > 1 && (
-          <div className="flex gap-2 mb-4" dir="ltr">
-            {Array.from({ length: shown.n }).map((_, k) => (
-              <span key={k} style={{ width: 11, height: 11, borderRadius: 6, background: k <= shown.i ? color : "#E3E1DC", transition: "background .12s" }} />
-            ))}
-          </div>
-        )}
+        {(mode === "run" || mode === "paused" || mode === "prep") && draft && draft.combo.length > 1 && (() => {
+          // پیش‌نویس ترکیب: کل ترکیب از قبل نوشته شده و هر کد با پخش شدن رنگی می‌شه
+          const em = draft.combo.reduce((a, c) => a + drTextWidth(c), 0) + (draft.combo.length - 1) * 0.75;
+          const fs = Math.max(15, Math.min(34, (vp.w * 0.9) / em));
+          return (
+            <div className="flex items-baseline justify-center flex-wrap mb-4" dir="ltr" style={{ gap: fs * 0.3, padding: "0 12px", fontSize: fs, lineHeight: 1.25 }} data-testid="drill-draft">
+              {draft.combo.map((c, k) => (
+                <React.Fragment key={k}>
+                  {k > 0 && <span style={{ color: "#D5D2CC", fontWeight: 900, fontSize: fs * 0.6 }}>·</span>}
+                  <span style={{ fontWeight: 900, color: k <= draft.i ? DR_CAT_COLOR[DR_CODES[c].cat] : "#CFCBC4", transition: "color .12s", textDecoration: k === draft.i ? "underline" : "none", textUnderlineOffset: 5, textDecorationThickness: 3 }}>{c}</span>
+                </React.Fragment>
+              ))}
+            </div>
+          );
+        })()}
         {(mode === "run" || mode === "prep") && (
           <button onClick={pause} style={{ ...iconBtn, width: 58, height: 58, borderRadius: 29, fontSize: 22 }} aria-label="pause">❚❚</button>
         )}
@@ -5130,8 +5157,10 @@ function DrillCodeRow({ code, admin }) {
   );
 }
 
-function DrillsScreen({ onBack, isAdmin, authToken }) {
-  const [view, setView] = useState("hub"); // hub | guard | punch | move | mix
+function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, onSubscribe }) {
+  // فقط بخش اول (گارد و فاصله) رایگانه؛ بقیه برای دیدن باز هستن ولی شروع تمرین‌شون به اشتراک وصله
+  const lockedSec = (id) => id !== "guard" && !isAdmin && !isPaid;
+  const [view, setView] = useState("menu"); // menu | cond | hub | guard | punch | move | mix
   const [cfg, setCfg] = useState(DR_DEFAULT_CFG);
   const [run, setRun] = useState(null); // { section, lv, min, audio }
   const [loaded, setLoaded] = useState(false);
@@ -5376,13 +5405,16 @@ function DrillsScreen({ onBack, isAdmin, authToken }) {
   useEffect(() => {
     window.__drillsBack = () => {
       if (runRef.current) { runRef.current.audio.close(); setRun(null); return true; }
-      if (viewRef.current !== "hub") { setView("hub"); return true; }
+      if (viewRef.current === "cond") { if (!(window.__condBack && window.__condBack())) setView("menu"); return true; }
+      if (viewRef.current === "hub") { setView("menu"); return true; }
+      if (viewRef.current !== "menu") { setView("hub"); return true; }
       return false;
     };
     return () => { window.__drillsBack = null; };
   }, []);
 
   const startRun = (section) => {
+    if (lockedSec(section)) { onSubscribe && onSubscribe(); return; }
     const c = cfgRef.current;
     const mi = musicRef.current;
     const audio = makeDrillAudio(audioMapRef.current, c.sound && c.music && mi && mi.url ? mi : null);
@@ -5408,6 +5440,29 @@ function DrillsScreen({ onBack, isAdmin, authToken }) {
   );
 
   // ---- صفحه‌ی تنظیمات و توضیحات یک بخش ----
+  // صفحه‌ی اول «تمرینات پیشرفته»: دو گزینه
+  if (view === "menu") {
+    const condOpen = isAdmin || plan === "silver"; // همون قانون دسترسی قبلی برنامه‌ی کاندیشنینگ
+    return (
+      <div className="flex-1 overflow-y-auto px-5 pt-3 pb-10" dir={APP_DIR}>
+        <div className="flex items-center justify-between mb-3">
+          {backBtn(onBack)}
+          <h1 style={{ ...F, color: "#F3EEE6" }} className="text-lg font-black flex items-center gap-2">
+            <MenuDrillIcon className="w-5 h-5" style={{ color: "#8FD8FF" }} />
+            {tr("تمرینات پیشرفته")}
+          </h1>
+        </div>
+        <HmShortcuts items={[
+          { key: "cond", ice: true, locked: !condOpen, label: tr("کاندیشنینگ بوکس"), img: "assets/prog-boxing.webp", onClick: () => (condOpen ? setView("cond") : onSubscribe && onSubscribe()) },
+          { key: "callout", ice: true, label: tr("کال‌اوت بوکس"), img: "assets/sc-drills.webp?v=37", onClick: () => setView("hub") },
+        ]} />
+      </div>
+    );
+  }
+  if (view === "cond") {
+    return <ProgramsScreen solo initialCat="boxing" isAdmin={isAdmin} authToken={authToken} plan={plan} onSubscribe={onSubscribe} onBack={() => setView("menu")} />;
+  }
+
   if (view !== "hub") {
     const sec = DR_SECTIONS.find((s) => s.id === view);
     const sc = cfg[sec.id] || { lv: 0, min: 1 };
@@ -5548,6 +5603,20 @@ function DrillsScreen({ onBack, isAdmin, authToken }) {
           <TimerToggle label={tr("صدا")} on={cfg.sound} onChange={(v) => update({ sound: v })} />
           {music && music.url && <TimerToggle label={tr("موسیقی پس‌زمینه")} on={cfg.music} onChange={(v) => update({ music: v })} />}
           <TimerToggle label={tr("نمایش معنی کد زیر آن")} on={cfg.meaning} onChange={(v) => update({ meaning: v })} />
+          {lockedSec(sec.id) ? (
+            <>
+              <div style={{ ...F, color: "#FFD27A" }} className="text-xs font-bold leading-6 text-center mt-1">
+                {tr("برای شروع این بخش باید اشتراک تهیه کنی؛ بخش اول رایگانه.")}
+              </div>
+              <button
+                onClick={() => onSubscribe && onSubscribe()}
+                className="w-full py-4 text-lg"
+                style={{ background: "linear-gradient(135deg, #F5C84B, #C98A12)", color: "#1a1204", borderRadius: 16, ...F, fontWeight: 900, boxShadow: "0 0 22px rgba(245,200,75,0.4)" }}
+              >
+                🔒 {tr("خرید اشتراک")}
+              </button>
+            </>
+          ) : (
           <button
             onClick={() => startRun(sec.id)}
             disabled={!loaded}
@@ -5556,6 +5625,7 @@ function DrillsScreen({ onBack, isAdmin, authToken }) {
           >
             ▶ {tr(sec.id === "guard" ? "شروع تمرینات" : "شروع تمرین")}
           </button>
+          )}
         </div>
       </div>
     );
@@ -5565,10 +5635,10 @@ function DrillsScreen({ onBack, isAdmin, authToken }) {
   return (
     <div className="flex-1 overflow-y-auto px-5 pt-3 pb-10" dir={APP_DIR}>
       <div className="flex items-center justify-between mb-3">
-        {backBtn(onBack)}
+        {backBtn(() => setView("menu"))}
         <h1 style={{ ...F, color: "#F3EEE6" }} className="text-lg font-black flex items-center gap-2">
           <MenuDrillIcon className="w-5 h-5" style={{ color: "#D91E2B" }} />
-          {tr("تمرینات پیشرفته")}
+          {tr("کال‌اوت بوکس")}
         </h1>
       </div>
 
@@ -5665,6 +5735,7 @@ function DrillsScreen({ onBack, isAdmin, authToken }) {
               <span style={{ ...F, color: "#F3EEE6" }} className="text-sm font-black">{tr(s.title)}</span>
               <span style={{ ...F, color: s.color }} className="text-[11px] font-bold">{tr(s.sub)}</span>
             </span>
+            {lockedSec(s.id) && <span aria-hidden="true" style={{ fontSize: 16 }}>🔒</span>}
             <span style={{ color: s.color, fontSize: 22 }}>{APP_DIR === "rtl" ? "‹" : "›"}</span>
           </button>
         ))}
@@ -6875,7 +6946,7 @@ function AccordionScreen({ title, items, onBack, headerExtra }) {
 // ---------- Screen: پشتیبانی - چت (هم برای کاربر عادی، هم برای ادمین وقتی یه گفتگوی خاص رو باز می‌کنه) ----------
 const SUPPORT_BG_STYLE = { backgroundImage: "url(assets/support-bg.webp)", backgroundSize: "cover", backgroundPosition: "center", backgroundRepeat: "no-repeat" };
 
-function SupportChatScreen({ title, subtitle, messages, myRole, status, onSend, onBack, onCloseChat, onReopenChat, onNewChat }) {
+function SupportChatScreen({ title, subtitle, messages, myRole, status, onSend, onBack, onCloseChat, onReopenChat, onNewChat, defaultMessage }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
@@ -7048,7 +7119,18 @@ function SupportChatScreen({ title, subtitle, messages, myRole, status, onSend, 
           )}
         </div>
       ) : (
-        <div className="px-4 py-3 flex items-center gap-2 shrink-0" style={{ borderTop: "1px solid #2a292e" }}>
+        <div className="px-4 py-3 flex flex-col gap-2 shrink-0" style={{ borderTop: "1px solid #2a292e" }}>
+        {defaultMessage && (
+          <button
+            onClick={() => setText(defaultMessage)}
+            data-testid="default-msg-chip"
+            className="rounded-xl px-3 py-2 text-xs text-start font-bold leading-6"
+            style={{ fontFamily: "Vazirmatn, sans-serif", background: "rgba(77,163,255,0.12)", border: "1px solid rgba(77,163,255,0.55)", color: "#CFE3FF", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}
+          >
+            {tr("پیام پیش‌فرض:")} {defaultMessage}
+          </button>
+        )}
+        <div className="flex items-center gap-2">
           <input
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -7070,6 +7152,7 @@ function SupportChatScreen({ title, subtitle, messages, myRole, status, onSend, 
             className="rounded-xl px-4 py-2.5 text-sm font-bold shrink-0"
           >
             {tr("ارسال")}</button>
+        </div>
         </div>
       )}
       {myRole === "user" && !closed && (
@@ -7238,8 +7321,26 @@ function SupportListScreen({ chats, loading, error, onOpen, onNew, onBack }) {
 }
 
 // ---------- Screen: پشتیبانی - لیست گفتگوها (فقط ادمین) ----------
-function SupportInboxScreen({ chats, counts, tab, onTab, loading, error, onOpenChat, onBack }) {
+function SupportInboxScreen({ chats, counts, tab, onTab, loading, error, onOpenChat, onBack, defaultMessage, onSaveDefault }) {
   const tabs = [["open", tr("فعال")], ["closed", tr("بسته‌شده")]];
+  // ویرایش «پیام پیش‌فرض پشتیبانی» (فقط ادمین؛ این صفحه فقط برای ادمینه)
+  const [dmOpen, setDmOpen] = useState(false);
+  const [dmText, setDmText] = useState(defaultMessage || "");
+  const [dmBusy, setDmBusy] = useState(false);
+  const [dmMsg, setDmMsg] = useState("");
+  useEffect(() => { setDmText(defaultMessage || ""); }, [defaultMessage]);
+  const saveDm = async () => {
+    setDmBusy(true);
+    setDmMsg("");
+    try {
+      await onSaveDefault(dmText);
+      setDmMsg("ذخیره شد ✓");
+    } catch (e) {
+      setDmMsg(e.message || "ذخیره انجام نشد");
+    } finally {
+      setDmBusy(false);
+    }
+  };
   return (
     <div className="flex-1 overflow-y-auto px-5 pt-3 pb-6" dir={APP_DIR} style={SUPPORT_BG_STYLE}>
       <button
@@ -7250,6 +7351,40 @@ function SupportInboxScreen({ chats, counts, tab, onTab, loading, error, onOpenC
         {tr("› بازگشت")}</button>
       <h1 style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-lg font-black mb-4">
         {tr("پشتیبانی")}</h1>
+
+      <div className="rounded-xl px-3 py-2.5 mb-4" style={{ background: "rgba(23,22,26,0.94)", border: "1px dashed #4DA3FF" }}>
+        <button onClick={() => setDmOpen((v) => !v)} data-testid="default-msg-toggle" className="w-full flex items-center justify-between" style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }}>
+          <span className="text-sm font-black">پیام پیش‌فرض پشتیبانی</span>
+          <span className="text-xs" style={{ color: defaultMessage ? "#4DA3FF" : "#8A8790" }}>{defaultMessage ? "تنظیم شده" : "تنظیم نشده"} {dmOpen ? "▲" : "▼"}</span>
+        </button>
+        {dmOpen && (
+          <div className="mt-2">
+            <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#CFC9BF" }} className="text-[11px] leading-5 mb-2">
+              این متن توی صفحه‌ی چت پشتیبانی (برای کاربرها و خودت) به‌شکل یک دکمه‌ی «پیام پیش‌فرض» نشون داده می‌شه؛ با لمسش متن توی کادر پیام قرار می‌گیره و بعد از ویرایش دلخواه می‌شه فرستادش. برای حذف، کادر رو خالی ذخیره کن.
+            </div>
+            <textarea
+              value={dmText}
+              onChange={(e) => setDmText(e.target.value.slice(0, 1000))}
+              rows={4}
+              data-testid="default-msg-input"
+              placeholder="مثلاً: سلام، لطفاً شماره‌ی پیگیری پرداخت یا ایمیل حسابت رو بفرست تا بررسی کنیم."
+              className="w-full rounded-xl px-3 py-2 text-sm outline-none"
+              style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", background: "#0F0E11", border: "1px solid #2a292e", resize: "none" }}
+            />
+            <div className="flex items-center gap-2 mt-2">
+              <button
+                onClick={saveDm}
+                disabled={dmBusy}
+                data-testid="default-msg-save"
+                className="rounded-lg px-4 py-2 text-sm font-bold"
+                style={{ fontFamily: "Vazirmatn, sans-serif", background: "#D91E2B", color: "#F3EEE6", opacity: dmBusy ? 0.6 : 1 }}
+              >{dmBusy ? "..." : "ذخیره"}</button>
+              <span className="text-[11px]" style={{ fontFamily: "Vazirmatn, sans-serif", color: dmMsg.indexOf("✓") >= 0 ? "#4DA3FF" : "#FF6B76" }}>{dmMsg}</span>
+              <span className="text-[11px] ms-auto" style={{ fontFamily: "Vazirmatn, sans-serif", color: "#8A8790" }} dir="ltr">{dmText.length}/1000</span>
+            </div>
+          </div>
+        )}
+      </div>
 
       <div className="flex rounded-xl p-1 mb-4" style={{ background: "rgba(23,22,26,0.94)", border: "1px solid #2a292e" }}>
         {tabs.map(([k, l]) => (
@@ -8063,7 +8198,7 @@ function ListWorkout({ program, onExit, exVideos, onComplete }) {
   );
 }
 
-function ProgramsScreen({ onBack, isAdmin, authToken, plan, onSubscribe, initialCat }) {
+function ProgramsScreen({ onBack, isAdmin, authToken, plan, onSubscribe, initialCat, solo }) {
   const canOpen = (c) => isAdmin || PG_FREE.includes(c.id) || plan === "silver";
   const initC = initialCat ? PG_DATA.find((x) => x.id === initialCat) : null;
   const [lockedCat, setLockedCat] = useState(initC && !canOpen(initC) ? initC : null);
@@ -8073,6 +8208,16 @@ function ProgramsScreen({ onBack, isAdmin, authToken, plan, onSubscribe, initial
   const [cat, setCat] = useState(initC && canOpen(initC) ? initC : null);
   const [prog, setProg] = useState(null);
   const [playing, setPlaying] = useState(false);
+  // دکمه‌ی بازگشت گوشی داخل «تمرینات پیشرفته»: مرحله‌به‌مرحله برگرده
+  useEffect(() => {
+    if (!solo) return;
+    window.__condBack = () => {
+      if (playing) { setPlaying(false); return true; }
+      if (prog) { setProg(null); return true; }
+      return false;
+    };
+    return () => { window.__condBack = null; };
+  }, [solo, playing, prog]);
 
   const hdr = (backFn, title) => (
     <div className="flex items-center justify-between mb-3">
@@ -8124,7 +8269,7 @@ function ProgramsScreen({ onBack, isAdmin, authToken, plan, onSubscribe, initial
   if (cat) {
     return (
       <div className="flex-1 overflow-y-auto px-5 pt-3 pb-6" dir={APP_DIR}>
-        {hdr(() => setCat(null), "برنامه‌های تمرینی")}
+        {hdr(solo ? onBack : () => setCat(null), solo ? tr("تمرینات پیشرفته") : "برنامه‌های تمرینی")}
         <div className="flex items-center gap-3 mb-2">
           <span style={{ fontSize: 30 }}>{cat.icon}</span>
           <span style={{ fontFamily: "Vazirmatn, sans-serif", color: cat.color }} className="text-lg font-black">{cat.title}</span>
@@ -8154,7 +8299,7 @@ function ProgramsScreen({ onBack, isAdmin, authToken, plan, onSubscribe, initial
       <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-xl font-black mb-1">برنامه‌های تمرینی</div>
       <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-xs leading-6 mb-4">سیستم تمرینی مورد نظرت رو انتخاب کن و با تایمر همراه تمرین کن.</div>
       <div className="grid grid-cols-2 gap-3">
-        {PG_DATA.map((c) => (
+        {PG_DATA.filter((c) => c.id !== "boxing").map((c) => (
           <button key={c.id} onClick={() => (canOpen(c) ? setCat(c) : setLockedCat(c))} className="relative rounded-2xl p-3.5 text-center flex flex-col items-center justify-center gap-2" style={{ minHeight: 190, opacity: canOpen(c) ? 1 : 0.85, background: `linear-gradient(145deg, color-mix(in srgb, ${c.color} 15%, #17161A), #17161A 70%)`, border: `1px solid ${c.color}`, boxShadow: `0 0 16px ${c.color}55, inset 0 0 14px ${c.color}18` }}>
             {c.img ? (
               <img src={c.img} alt="" draggable={false} style={{ height: 112, width: "auto", maxWidth: "100%", objectFit: "contain", filter: `drop-shadow(0 4px 10px ${c.color}66)` }} />
@@ -8776,32 +8921,81 @@ function JourneyScreen({ onBack, authToken, isGuest, isAdmin, plan, accountId, o
     );
   }
 
-  const circle = (nd, i) => {
+  // ---- مربع‌های کوچک مسیر ۱۰۰ روزه (هر هفته یک ردیف: ۷ روز + مربع طلایی/جام) ----
+  const SQ = { width: "100%", aspectRatio: "1 / 1", borderRadius: 7 };
+  const lockIcon = (
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="8" height="8" style={{ position: "absolute", top: 2, insetInlineEnd: 2, opacity: 0.85 }} fill="#E8B33D"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2zm-7-2a2 2 0 0 1 4 0v2h-4V7z" /></svg>
+  );
+  const daySq = (n) => {
+    const nd = { kind: "day", n };
     const lk = locked(nd);
-    const lockBadge = lk ? (<span className="absolute" style={{ top: -3, left: -3, fontSize: 10 }}>🔒</span>) : null;
-    if (nd.kind === "trophy") {
-      const ok = !!done["d" + JR_TOTAL_DAYS];
-      return (
-        <button key={i} onClick={() => (lk ? setLockModal(true) : ok && setReward("trophy"))} className="relative rounded-full aspect-square flex items-center justify-center" style={{ background: ok ? "linear-gradient(135deg,#B8860B,#FFD76A)" : "#17161A", border: `2px solid ${ok ? "#FFD76A" : "#3a3940"}`, fontSize: 18, boxShadow: ok ? "0 0 14px #FFD76Aaa" : "none", opacity: ok ? 1 : 0.6 }}>🏆{lockBadge}</button>
-      );
-    }
-    if (nd.kind === "gold") {
-      const dn = !!done["g" + nd.w];
-      return (
-        <button key={i} onClick={() => openNode(nd)} className="relative rounded-full aspect-square flex flex-col items-center justify-center" style={{ background: dn ? "linear-gradient(135deg,#B8860B,#FFD76A)" : "linear-gradient(135deg,#3a2b05,#6b4e0b)", border: "2px solid #E8B33D", boxShadow: dn ? "0 0 14px #FFD76Acc" : "0 0 8px #E8B33D66" }}>
-          <img src={MEDAL_GOLD_SRC} alt="" draggable={false} style={{ width: "68%", height: "68%", objectFit: "contain", opacity: dn ? 1 : 0.8 }} />{lockBadge}
-        </button>
-      );
-    }
-    const n = nd.n; const dn = !!done["d" + n]; const cur = n === firstUndone;
-    const wd = JR_WEEKDAYS[(n - 1) % 7];
+    const dn = !!done["d" + n];
+    const cur = n === firstUndone;
+    const look = dn
+      ? { background: "linear-gradient(145deg,#1FA855,#3DE08A)", border: "1px solid #6CF0A8", color: "#05230F", boxShadow: "0 0 7px rgba(61,224,138,0.45), inset 0 1px 0 rgba(255,255,255,0.35)" }
+      : cur
+      ? { background: "linear-gradient(145deg,rgba(28,111,209,0.45),rgba(77,163,255,0.28))", border: "1.5px solid #4DA3FF", color: "#FFFFFF", boxShadow: "0 0 10px rgba(77,163,255,0.8)", animation: "jrCur 1.8s ease-in-out infinite" }
+      : { background: "rgba(255,255,255,0.045)", border: "1px solid rgba(255,255,255,0.10)", color: "#CFC9BF", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05)" };
     return (
-      <button key={i} onClick={() => openNode(nd)} className="rounded-full aspect-square flex flex-col items-center justify-center leading-none relative" style={{ background: dn ? "linear-gradient(135deg,#1FA855,#3DE08A)" : "#17161A", border: `2px solid ${dn ? "#3DE08A" : cur ? "#4DA3FF" : "#3a3940"}`, boxShadow: cur ? "0 0 12px #4DA3FFcc" : dn ? "0 0 8px #3DE08A66" : "none", color: dn ? "#06210f" : "#F3EEE6", opacity: lk ? 0.7 : 1 }}>
-        <span style={{ ...JR_FONT, fontSize: 6.5, fontWeight: 800, whiteSpace: "nowrap" }}>{wd}</span>
-        <span style={{ fontFamily: "Vazirmatn, sans-serif", fontSize: 12, fontWeight: 700, marginTop: 1 }}>{dn ? "✓" : jrFa(n)}</span>{lockBadge}
+      <button key={"d" + n} data-testid={"jr-d" + n} data-state={dn ? "done" : cur ? "cur" : lk ? "locked" : "todo"} onClick={() => openNode(nd)} className="relative flex items-center justify-center leading-none" style={{ ...SQ, ...look, opacity: lk && !dn ? 0.55 : 1, fontFamily: "Vazirmatn, sans-serif", fontSize: dn ? 13 : 10.5, fontWeight: 800, padding: 0 }}>
+        {dn ? "✓" : jrFa(n)}
+        {lk && !dn && lockIcon}
       </button>
     );
   };
+  const goldSq = (w) => {
+    const nd = { kind: "gold", w };
+    const lk = locked(nd);
+    const dn = !!done["g" + w];
+    return (
+      <button key={"g" + w} data-testid={"jr-g" + w} data-state={dn ? "done" : lk ? "locked" : "todo"} onClick={() => openNode(nd)} className="relative flex items-center justify-center" style={{ ...SQ, padding: 0, background: dn ? "linear-gradient(145deg,#B8860B,#FFD76A)" : "linear-gradient(145deg,rgba(90,64,8,0.75),rgba(150,108,16,0.45))", border: `1px solid ${dn ? "#FFE9A3" : "rgba(232,179,61,0.7)"}`, boxShadow: dn ? "0 0 9px rgba(255,215,106,0.7), inset 0 1px 0 rgba(255,255,255,0.4)" : "0 0 5px rgba(232,179,61,0.25)", opacity: lk ? 0.7 : 1 }}>
+        <img src={MEDAL_GOLD_SRC} alt="" draggable={false} style={{ width: "74%", height: "74%", objectFit: "contain", opacity: dn ? 1 : 0.8 }} />
+        {lk && lockIcon}
+      </button>
+    );
+  };
+  const trophySq = () => {
+    const nd = { kind: "trophy" };
+    const lk = locked(nd);
+    const ok = !!done["d" + JR_TOTAL_DAYS];
+    return (
+      <button key="trophy" data-testid="jr-trophy" data-state={ok ? "done" : lk ? "locked" : "todo"} onClick={() => (lk ? setLockModal(true) : ok && setReward("trophy"))} className="relative flex items-center justify-center" style={{ ...SQ, padding: 0, fontSize: 15, background: ok ? "linear-gradient(145deg,#B8860B,#FFD76A)" : "rgba(255,255,255,0.045)", border: `1px solid ${ok ? "#FFE9A3" : "rgba(255,215,106,0.35)"}`, boxShadow: ok ? "0 0 10px rgba(255,215,106,0.8)" : "none", opacity: ok ? 1 : 0.6 }}>
+        🏆{lk && lockIcon}
+      </button>
+    );
+  };
+  const JR_WD_SHORT = ({
+    fa: ["ش", "ی", "د", "س", "چ", "پ", "ج"],
+    ar: ["سب", "أح", "إث", "ثل", "أر", "خم", "جم"],
+    en: ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"],
+    tr: ["Cts", "Paz", "Pzt", "Sal", "Çar", "Per", "Cum"],
+    zh: ["六", "日", "一", "二", "三", "四", "五"],
+  })[APP_LANG] || ["ش", "ی", "د", "س", "چ", "پ", "ج"];
+  const JR_COLS = "40px repeat(7, minmax(0, 1fr)) minmax(0, 1fr)";
+  const jrStats = jrDayStats(done);
+  const curWeek = firstUndone ? Math.ceil(firstUndone / 7) : 15;
+  const weekRows = [];
+  for (let w = 1; w <= 15; w++) {
+    let cnt = 0;
+    const cells = [];
+    for (let d = 1; d <= 7; d++) {
+      const n = (w - 1) * 7 + d;
+      if (n <= JR_TOTAL_DAYS) { if (done["d" + n]) cnt++; cells.push(daySq(n)); }
+      else cells.push(<span key={"e" + d} aria-hidden="true" style={{ ...SQ, visibility: "hidden" }} />);
+    }
+    const full = cnt === Math.min(7, JR_TOTAL_DAYS - (w - 1) * 7);
+    const isCur = w === curWeek;
+    weekRows.push(
+      <div key={w} data-testid={"jr-week-" + w} className="grid items-center" style={{ gridTemplateColumns: JR_COLS, gap: 5, padding: "3px 4px", borderRadius: 11, background: isCur ? "rgba(77,163,255,0.08)" : "transparent", border: `1px solid ${isCur ? "rgba(77,163,255,0.28)" : "transparent"}` }}>
+        <div className="flex flex-col items-center justify-center leading-none" style={{ ...JR_FONT }}>
+          <span style={{ fontSize: 9, color: "#B9B6AF", fontWeight: 700 }}>{"هفته"}<span style={{ marginInlineStart: 3, color: isCur ? "#4DA3FF" : "#F3EEE6", fontWeight: 900 }}>{jrFa(w)}</span></span>
+          <span dir="ltr" style={{ fontSize: 8.5, marginTop: 3, color: full ? "#3DE08A" : cnt > 0 ? "#8FD9AE" : "#6B6972", fontWeight: 800 }}>{jrFa(cnt)}/{jrFa(w === 15 ? 2 : 7)}</span>
+        </div>
+        {cells}
+        {w < 15 ? goldSq(w) : trophySq()}
+      </div>
+    );
+  }
 
   const summary = JR_OPTS.level.find((x) => x[0] === cfg.level)[1] + " • " + JR_OPTS.track.find((x) => x[0] === cfg.track)[1] + " • " + JR_OPTS.freq.find((x) => x[0] === Number(cfg.freq))[1];
   const pct = Math.round((doneDays / JR_TOTAL_DAYS) * 100);
@@ -8811,7 +9005,7 @@ function JourneyScreen({ onBack, authToken, isGuest, isAdmin, plan, accountId, o
     <div className="flex-1 overflow-y-auto px-4 pt-3 pb-8" dir={APP_DIR}>
       <div className="mb-3">{btn(onBack, "› بازگشت")}</div>
       <div style={{ ...JR_FONT, color: "#F3EEE6" }} className="text-xl font-black mb-1">مسیر پیشرفت من</div>
-      <div style={{ ...JR_FONT, color: "#F3EEE6" }} className="text-xs leading-6 mb-3">۱۰۰ روز، هفته‌به‌هفته. با کامل کردن همه‌ی بخش‌های هر روز، دایره‌ی اون روز سبز می‌شه؛ هر ۷ روز یه جلسه‌ی طلایی با مدال منتظرته.{!isPaid ? ` ${jrFa(JR_FREE_DAYS)} روز اول رایگانه و ادامه‌ی مسیر با «اشتراک دوره اول» یا «دوم» باز می‌شه.` : ""}</div>
+      <div style={{ ...JR_FONT, color: "#F3EEE6" }} className="text-xs leading-6 mb-3">۱۰۰ روز، هفته‌به‌هفته. با کامل کردن همه‌ی بخش‌های هر روز، مربع اون روز سبز می‌شه؛ هر ۷ روز یه جلسه‌ی طلایی با مدال منتظرته.{!isPaid ? ` ${jrFa(JR_FREE_DAYS)} روز اول رایگانه و ادامه‌ی مسیر با «اشتراک دوره اول» یا «دوم» باز می‌شه.` : ""}</div>
 
       <div className="rounded-2xl p-3 mb-3" style={{ background: "#17161A", border: "1px solid #4DA3FF88", boxShadow: "0 0 14px #4DA3FF33" }}>
         <button onClick={() => setShowSet((s) => !s)} className="w-full flex items-center justify-between gap-2 text-right">
@@ -8848,11 +9042,33 @@ function JourneyScreen({ onBack, authToken, isGuest, isAdmin, plan, accountId, o
         <button onClick={() => openNode(nextNode)} className="w-full rounded-xl py-3 text-sm font-bold mb-4" style={{ ...JR_FONT, background: "linear-gradient(135deg,#1c6fd1,#4DA3FF)", color: "#fff", boxShadow: "0 0 16px #4DA3FF66" }}>{`تمرین امروز: روز ${jrFa(firstUndone)} ▶`}</button>
       )}
 
-      <div className="grid gap-1.5" style={{ gridTemplateColumns: "repeat(9, minmax(0, 1fr))" }}>
-        {nodes.map((nd, i) => circle(nd, i))}
+      <style>{"@keyframes jrCur{0%,100%{box-shadow:0 0 6px rgba(77,163,255,0.55)}50%{box-shadow:0 0 14px rgba(77,163,255,0.95)}}@media (prefers-reduced-motion: reduce){[data-testid^=jr-d]{animation:none!important}}"}</style>
+      <div className="grid grid-cols-4 gap-2 mb-3">
+        {[[jrFa(jrStats.days), "روز انجام‌شده", "#3DE08A"], [jrFa(jrStats.medals), "مدال طلا", "#E8B33D"], [jrFa(jrStats.streak), "روز پیاپی", "#FF5A64"], [jrFa(jrStats.minutes), "دقیقه تمرین", "#4DA3FF"]].map(([v, l, c]) => (
+          <div key={l} className="rounded-xl py-2 text-center" style={{ background: "linear-gradient(160deg, rgba(30,30,35,0.9), rgba(12,12,15,0.95))", border: "1px solid rgba(255,255,255,0.08)", boxShadow: `inset 0 -2px 0 ${c}88` }}>
+            <div style={{ fontFamily: "Vazirmatn, sans-serif", color: c }} className="text-lg font-black leading-6">{v}</div>
+            <div style={{ ...JR_FONT, color: "#CFC9BF" }} className="text-[9px]">{l}</div>
+          </div>
+        ))}
       </div>
-      <div className="flex flex-wrap gap-3 mt-4 justify-center" style={{ ...JR_FONT, color: "#F3EEE6", fontSize: 10 }}>
-        <span>🟢 انجام‌شده</span><span>🔵 روز فعلی</span><span>🟡 جلسه‌ی طلایی + مدال</span><span>🏆 جام ۱۰۰ روز</span><span>🔒 نیازمند اشتراک</span>
+      <div data-testid="jr-grid" className="rounded-2xl" style={{ padding: "10px 8px 8px", background: "linear-gradient(160deg, rgba(28,28,33,0.92), rgba(10,10,13,0.96))", border: "1px solid rgba(255,255,255,0.09)", boxShadow: "0 10px 26px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.08)" }}>
+        <div className="grid items-center mb-1.5" style={{ gridTemplateColumns: JR_COLS, gap: 5, padding: "0 5px" }} aria-hidden="true">
+          <span />
+          {JR_WD_SHORT.map((x, i) => (<span key={i} style={{ ...JR_FONT, fontSize: 9, fontWeight: 800, color: "#8A8790", textAlign: "center" }}>{x}</span>))}
+          <span style={{ textAlign: "center", fontSize: 10 }}>🏅</span>
+        </div>
+        <div className="flex flex-col" style={{ gap: 3 }}>{weekRows}</div>
+      </div>
+      <div className="flex flex-wrap gap-x-3 gap-y-2 mt-4 justify-center items-center" style={{ ...JR_FONT, color: "#CFC9BF", fontSize: 10 }}>
+        {[
+          ["linear-gradient(145deg,#1FA855,#3DE08A)", "1px solid #6CF0A8", "انجام‌شده"],
+          ["rgba(77,163,255,0.3)", "1.5px solid #4DA3FF", "روز فعلی"],
+          ["linear-gradient(145deg,#B8860B,#FFD76A)", "1px solid #FFE9A3", "جلسه‌ی طلایی + مدال"],
+          ["rgba(255,255,255,0.08)", "1px solid rgba(255,215,106,0.5)", "جام ۱۰۰ روز"],
+        ].map(([bg, bd, l]) => (
+          <span key={l} className="inline-flex items-center gap-1.5"><span style={{ width: 11, height: 11, borderRadius: 3, background: bg, border: bd, display: "inline-block" }} /><span>{l}</span></span>
+        ))}
+        <span className="inline-flex items-center gap-1.5"><svg aria-hidden="true" viewBox="0 0 24 24" width="11" height="11" fill="#E8B33D"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2zm-7-2a2 2 0 0 1 4 0v2h-4V7z" /></svg><span>نیازمند اشتراک</span></span>
       </div>
 
       {lockModal && (
@@ -9816,18 +10032,47 @@ function HmRow({ children, auto }) {
     </div>
   );
 }
+// باکس «ادامه تمرین» صفحه‌ی هوم: شیشه‌ی مات مشکی (نیمه‌شفاف + بلور)، نوار قرمز کنار، پیشرفت درخشان و دکمه‌ی پخش
 function HmHero({ lesson, chapterTitle, percent, onContinue }) {
+  const pc = Math.max(0, Math.min(100, Number(percent) || 0));
   return (
-    <button onClick={onContinue} className="relative w-full rounded-2xl overflow-hidden text-right block active:scale-[0.985] transition-transform" style={{ background: "linear-gradient(180deg, #3A3B40 0%, #2A2B2F 100%)", border: "1px solid rgba(243,238,230,0.35)", padding: "12px 14px" }}>
-      <div className="flex items-center justify-between gap-2 mb-1">
-        <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-[11px] font-bold">{chapterTitle}</span>
-        <span className="rounded-full px-2.5 py-0.5 text-[10px] font-black shrink-0" style={{ fontFamily: "Vazirmatn, sans-serif", background: "#D91E2B", color: "#fff" }}>{lesson ? "ادامه تمرین" : "شروع مسیر"}</span>
+    <button
+      onClick={onContinue}
+      dir={APP_DIR}
+      data-testid="home-continue"
+      className="relative w-full overflow-hidden block active:scale-[0.985] transition-transform"
+      style={{
+        textAlign: "start",
+        borderRadius: 20,
+        padding: "13px 16px 13px 16px",
+        background: "linear-gradient(160deg, rgba(20,20,24,0.86) 0%, rgba(3,3,5,0.93) 100%)",
+        WebkitBackdropFilter: "blur(16px) saturate(120%)",
+        backdropFilter: "blur(16px) saturate(120%)",
+        border: "1px solid rgba(255,255,255,0.11)",
+        boxShadow: "0 10px 28px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.12), inset 0 -1px 0 rgba(0,0,0,0.5)",
+      }}
+    >
+      {/* براق ملایم بالای شیشه */}
+      <span aria-hidden="true" style={{ position: "absolute", insetInline: 0, top: 0, height: "46%", background: "linear-gradient(180deg, rgba(255,255,255,0.07), rgba(255,255,255,0))", pointerEvents: "none" }} />
+      {/* نوار قرمز لبه‌ی شروع */}
+      <span aria-hidden="true" style={{ position: "absolute", insetInlineStart: 0, top: 16, bottom: 16, width: 3, borderRadius: 3, background: "linear-gradient(180deg,#FF4B57,#D91E2B)", boxShadow: "0 0 10px rgba(217,30,43,0.8)" }} />
+      <div className="relative flex items-center justify-between gap-2 mb-1" style={{ paddingInlineStart: 6 }}>
+        <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#B9B6AF", letterSpacing: 0 }} className="text-[11px] font-bold truncate">{chapterTitle}</span>
+        <span className="rounded-full px-3 py-1 text-[10px] font-black shrink-0" style={{ fontFamily: "Vazirmatn, sans-serif", background: "linear-gradient(135deg,#E9323E,#B5131E)", color: "#fff", boxShadow: "0 0 12px rgba(217,30,43,0.55)" }}>{lesson ? "ادامه تمرین" : "شروع مسیر"}</span>
       </div>
-      <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-base font-black leading-7 mb-2">{lesson ? lesson.title : "مسیر پیشرفت ۱۰۰ روزه"}</div>
-      <div className="flex items-center gap-3">
-        <div className="flex-1 rounded-full overflow-hidden" style={{ height: 5, background: "#5A5B60" }}><div style={{ width: percent + "%", height: "100%", background: "linear-gradient(90deg,#1FA855,#3DE08A)" }} /></div>
-        <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-xs">{percent}%</span>
-        <span className="rounded-full flex items-center justify-center" style={{ width: 32, height: 32, background: "#D91E2B", color: "#fff", fontSize: 12 }}>▶</span>
+      <div className="relative" style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F7F4EE", paddingInlineStart: 6 }}>
+        <div className="text-[17px] font-black leading-7 mb-2.5">{lesson ? lesson.title : "مسیر پیشرفت ۱۰۰ روزه"}</div>
+      </div>
+      <div className="relative flex items-center gap-3" style={{ paddingInlineStart: 6 }}>
+        <div className="flex-1">
+          <div className="rounded-full overflow-hidden" style={{ height: 7, background: "rgba(255,255,255,0.12)", boxShadow: "inset 0 1px 2px rgba(0,0,0,0.6)" }}>
+            <div style={{ width: pc + "%", height: "100%", borderRadius: 7, background: "linear-gradient(90deg,#1FA855,#3DE08A)", boxShadow: "0 0 10px rgba(61,224,138,0.7)" }} />
+          </div>
+        </div>
+        <span dir="ltr" style={{ fontFamily: "Vazirmatn, sans-serif", color: "#E9E6E0", minWidth: 34, textAlign: "center" }} className="text-xs font-black">{pc}%</span>
+        <span className="rounded-full flex items-center justify-center shrink-0" style={{ width: 40, height: 40, background: "linear-gradient(135deg,#E9323E,#B5131E)", color: "#fff", fontSize: 13, boxShadow: "0 0 0 3px rgba(217,30,43,0.22), 0 0 16px rgba(217,30,43,0.6)" }}>
+          <span style={{ transform: APP_DIR === "rtl" ? "scaleX(-1)" : "none", display: "inline-block", paddingInlineStart: 2 }}>▶</span>
+        </span>
       </div>
     </button>
   );
@@ -9841,6 +10086,8 @@ const HM_SC_GLASS = {
   border: "1px solid rgba(255,255,255,0.16)",
   boxShadow: "0 6px 18px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.14), inset 0 -1px 0 rgba(0,0,0,0.35)",
 };
+// لایت یخی روشن (دکمه‌های داخل «تمرینات پیشرفته»)
+const HM_SC_ICE = { border: "1.5px solid #9BE3FF" }; // درخشش یخی توی index.html (کلاس hm-ice)
 function HmShortcuts({ items }) {
   return (
     <div className="flex flex-col gap-2.5" style={{ padding: "8px 0 4px" }}>
@@ -9850,8 +10097,8 @@ function HmShortcuts({ items }) {
           onClick={it.onClick}
           dir={APP_DIR}
           data-testid={"shortcut-" + it.key}
-          className="w-full flex items-center gap-3.5 active:scale-[0.98] transition-transform"
-          style={{ ...HM_SC_GLASS, height: 90, padding: "0 14px", borderRadius: 18, textAlign: "start" }}
+          className={"w-full flex items-center gap-3.5 active:scale-[0.98] transition-transform" + (it.ice ? " hm-ice" : "")}
+          style={{ ...HM_SC_GLASS, height: 90, padding: "0 14px", borderRadius: 18, textAlign: "start", ...(it.ice ? HM_SC_ICE : null) }}
         >
           <img src={it.img} alt="" draggable={false} style={{ width: 70, height: 70, flexShrink: 0, objectFit: "contain", filter: "drop-shadow(0 3px 6px rgba(0,0,0,0.55))" }} />
           <span
@@ -9860,6 +10107,7 @@ function HmShortcuts({ items }) {
           >
             {it.label}
           </span>
+          {it.locked && <span aria-hidden="true" style={{ fontSize: 16 }}>🔒</span>}
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(243,238,230,0.55)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: APP_DIR === "rtl" ? "scaleX(-1)" : "none" }} aria-hidden="true">
             <path d="M9 5l7 7-7 7" />
           </svg>
@@ -10140,7 +10388,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
                 <div className="mt-6">
                   <HmSectionTitle title="تمرینات تخصصی بوکس" sub="تاباتا رایگانه" color="#F2CF5E" gold />
                   <HmRow tone="red" auto>
-                    {PG_DATA.map((c) => {
+                    {PG_DATA.filter((c) => c.id !== "boxing").map((c) => {
                       const open = isAdmin || PG_FREE.includes(c.id) || plan === "silver";
                       return (
                         <div key={c.id} className="shrink-0 flex flex-col items-center gap-2" style={{ width: 232, scrollSnapAlign: "start" }}>
@@ -13287,6 +13535,7 @@ function App() {
   const [supportMessages, setSupportMessages] = useState([]);
   const [supportChats, setSupportChats] = useState([]); // کاربر: گفتگوهای خودش | ادمین: گفتگوهای تب فعلی
   const [supportCounts, setSupportCounts] = useState({ open: 0, closed: 0 });
+  const [supportDefaultMsg, setSupportDefaultMsg] = useState(""); // پیام پیش‌فرضی که ادمین برای پشتیبانی تنظیم کرده
   const [supportTab, setSupportTab] = useState("open"); // تب صندوق ادمین: "open" | "closed"
   const [activeChat, setActiveChat] = useState(null); // { id (null = گفتگوی جدید)، status, identifier? }
   const [supportLoading, setSupportLoading] = useState(false);
@@ -13434,6 +13683,21 @@ function App() {
     return () => { clearInterval(iv); document.removeEventListener("visibilitychange", onVis); };
   }, [authToken, authUser?.plan, authUser?.isAdmin]);
 
+  // لمس اعلان پیام جدید پشتیبانی (نوار بالای گوشی) ← باز شدن صفحه‌ی همون گفتگو
+  const supportTapRef = useRef(() => {});
+  const pendingSupportTapRef = useRef(null);
+  useEffect(() => {
+    const LN = window.Capacitor?.Plugins?.LocalNotifications;
+    if (!LN || !LN.addListener) return;
+    let handle = null;
+    let gone = false;
+    Promise.resolve(LN.addListener("localNotificationActionPerformed", (ev) => {
+      const extra = ev && ev.notification && ev.notification.extra;
+      if (extra && extra.kind === "support") supportTapRef.current(extra);
+    })).then((h) => { if (gone) { try { h.remove(); } catch {} } else handle = h; }).catch(() => {});
+    return () => { gone = true; try { handle && handle.remove(); } catch {} };
+  }, []);
+
   // هشدار پیام جدید پشتیبانی: فقط برای ادمین. اپ ادمین هر ۲۰ ثانیه چک می‌کنه (باز یا پس‌زمینه) و نوتیفیکیشن محلی نشون می‌ده
   useEffect(() => {
     if (!authToken || !authUser?.isAdmin || DEMO_MODE) return;
@@ -13446,19 +13710,26 @@ function App() {
     const notify = async (alerts) => {
       const title = tr("پیام جدید پشتیبانی");
       const body = alerts.length > 1 ? tr("{n} پیام جدید از کاربران رسیده", { n: alerts.length }) : alerts[0].message;
+      // با لمس اعلان: اگه همه‌ی پیام‌ها مال یک گفتگو بودن همون گفتگو باز می‌شه، وگرنه صندوق پشتیبانی
+      const lastA = alerts[alerts.length - 1];
+      const sameChat = alerts.every((x) => x.chatId === lastA.chatId);
+      const extra = { kind: "support", chatId: sameChat ? lastA.chatId : null, identifier: sameChat ? lastA.identifier : null };
       if (LN) {
         try {
           let perm = await LN.checkPermissions();
           if (perm.display !== "granted") perm = await LN.requestPermissions();
           if (perm.display !== "granted") return;
-          await LN.schedule({ notifications: [{ id: 7100 + (alerts[alerts.length - 1].id % 800), title, body, smallIcon: "ic_stat_glove", schedule: { at: new Date(Date.now() + 500), allowWhileIdle: true } }] });
+          await LN.schedule({ notifications: [{ id: 7100 + (alerts[alerts.length - 1].id % 800), title, body, smallIcon: "ic_stat_glove", extra, schedule: { at: new Date(Date.now() + 500), allowWhileIdle: true } }] });
         } catch {}
         return;
       }
       if (typeof Notification !== "undefined") {
         try {
           if (Notification.permission === "default") await Notification.requestPermission();
-          if (Notification.permission === "granted") new Notification(title, { body });
+          if (Notification.permission === "granted") {
+            const n = new Notification(title, { body });
+            n.onclick = () => { try { window.focus(); n.close(); } catch {} supportTapRef.current(extra); };
+          }
         } catch {}
       }
     };
@@ -13697,6 +13968,15 @@ function App() {
     refreshSupportStatus();
   }, [authToken, authUser?.isAdmin]);
 
+  // پیام پیش‌فرض پشتیبانی: هر بار وارد صفحه‌های پشتیبانی می‌شیم تازه گرفته می‌شه
+  useEffect(() => {
+    if (!authToken || DEMO_MODE || authUser?.isGuest) return;
+    if (step !== "support-list" && step !== "support-inbox" && step !== "support-chat") return;
+    let alive = true;
+    apiSupportDefaultMessage(authToken).then((m) => { if (alive) setSupportDefaultMsg(m); }).catch(() => {});
+    return () => { alive = false; };
+  }, [step, authToken]);
+
   // ----- کاربر: صفحه‌ی اول پشتیبانی (لیست گفتگوهای فعال و بسته‌شده) -----
   const openSupportList = async () => {
     setActiveChat(null);
@@ -13789,6 +14069,21 @@ function App() {
     if (authUser?.isAdmin) openSupportInbox("open");
     else openSupportList();
   };
+
+  // لمس اعلان پشتیبانی: اگه هنوز وارد نشده‌ایم (اپ تازه باز شده)، بعد از ورود انجام می‌شه
+  supportTapRef.current = (extra) => {
+    if (!authToken || !authUser?.isAdmin) { pendingSupportTapRef.current = extra; return; }
+    pendingSupportTapRef.current = null;
+    setMenuOpen(false);
+    if (extra && extra.chatId !== null && extra.chatId !== undefined && extra.chatId !== "") {
+      openAdminChat({ id: extra.chatId, status: "open", identifier: extra.identifier });
+    } else {
+      openSupportInbox("open");
+    }
+  };
+  useEffect(() => {
+    if (authToken && authUser?.isAdmin && pendingSupportTapRef.current) supportTapRef.current(pendingSupportTapRef.current);
+  }, [authToken, authUser?.isAdmin]);
 
   const handleInviteFriends = async (kind = "android") => {
     const isWeb = kind === "web";
@@ -14408,7 +14703,7 @@ function App() {
             <TimerScreen onBack={() => { setStep("home"); setMenuOpen(true); }} />
           )}
           {step === "drills" && (
-            <DrillsScreen isAdmin={Boolean(authUser?.isAdmin)} authToken={authToken} onBack={() => { setStep("home"); setMenuOpen(true); }} />
+            <DrillsScreen isAdmin={Boolean(authUser?.isAdmin)} isPaid={authUser?.plan === "silver" || authUser?.plan === "gold"} plan={authUser?.plan || "none"} onSubscribe={() => setStep("subscription")} authToken={authToken} onBack={() => { setStep("home"); setMenuOpen(true); }} />
           )}
           {step === "info-gear" && (
             <InfoScreen
@@ -14540,6 +14835,8 @@ function App() {
               loading={supportLoading}
               error={supportError}
               onOpenChat={openAdminChat}
+              defaultMessage={supportDefaultMsg}
+              onSaveDefault={async (m) => { const saved = await apiSaveSupportDefaultMessage(authToken, m); setSupportDefaultMsg(saved); }}
               onBack={() => {
                 setStep("home");
                 setMenuOpen(true);
@@ -14557,6 +14854,7 @@ function App() {
               onCloseChat={authUser?.isAdmin ? () => handleChatStatus("close") : undefined}
               onReopenChat={authUser?.isAdmin ? () => handleChatStatus("reopen") : undefined}
               onNewChat={startNewChat}
+              defaultMessage={supportDefaultMsg}
               onBack={() => {
                 if (authUser?.isAdmin) openSupportInbox(activeChat?.status === "closed" ? "closed" : supportTab);
                 else openSupportList();
