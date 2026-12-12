@@ -1676,6 +1676,10 @@ function PhoneMock({ children, bgImage, pencil, fullBg }) {
           }}
         />
       )}
+      {/* صفحه‌ی هوم: عکس پس‌زمینه ۴۰ درصد مات (تیره) می‌شه تا کلیدها و متن‌ها واضح‌تر باشن */}
+      {bgImage && !pencil && fullBg && (
+        <div className="absolute inset-0" style={{ background: "rgba(0,0,0,0.4)", zIndex: 0, pointerEvents: "none" }} />
+      )}
       {pencil && (
         <div
           className="absolute inset-0"
@@ -4405,8 +4409,215 @@ async function apiDeleteDrillAudio(code, token) {
   if (!res.ok || !data.ok) throw new Error(data.error || tr("ذخیره انجام نشد"));
 }
 
+// ---------- موسیقی پس‌زمینه‌ی تمرین (آهنگی که ادمین آپلود می‌کنه) ----------
+const DR_MUSIC_KEY = "drill-music-info";
+const DR_MUSIC_MAX_BYTES = 15 * 1024 * 1024;
+const DR_MUSIC_DEF_VOL = 0.3;
+const DR_SILENT_WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=";
+let _drMusicBlob = null; // آخرین آهنگ دانلودشده (تا برای تمرین بعدی دوباره دانلود نشه)
+
+const drClampVol = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : DR_MUSIC_DEF_VOL;
+};
+function drParseMusic(m) {
+  if (!m || typeof m !== "object") return { url: null, volume: DR_MUSIC_DEF_VOL };
+  return { url: m.url ? toAbsoluteVideoUrl(m.url) : null, volume: m.volume === undefined ? DR_MUSIC_DEF_VOL : drClampVol(m.volume) };
+}
+// اطلاعات ذخیره‌شده روی گوشی (آدرس از قبل کامل شده)
+function drParseCachedMusic(m) {
+  if (!m || typeof m !== "object") return { url: null, volume: DR_MUSIC_DEF_VOL };
+  return { url: typeof m.url === "string" && m.url ? m.url : null, volume: m.volume === undefined ? DR_MUSIC_DEF_VOL : drClampVol(m.volume) };
+}
+// خروجی: { url: string|null, volume: 0..1 } ؛ null یعنی گرفتن اطلاعات شکست خورد
+async function apiFetchDrillMusic() {
+  if (DEMO_MODE) return { url: null, volume: DR_MUSIC_DEF_VOL };
+  try {
+    const res = await apiFetch(`${API_BASE_URL}/drill-music`);
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || !data.ok) return null;
+    return drParseMusic(data.music);
+  } catch {
+    return null;
+  }
+}
+async function apiUploadDrillMusic(file, token) {
+  const form = new FormData();
+  form.append("audio", file);
+  const res = await apiFetch(`${API_BASE_URL}/drill-music`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+  if (res.status === 401) triggerAuthFailure();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(data.error || tr("آپلود فایل صوتی با خطا مواجه شد"));
+  return drParseMusic(data.music);
+}
+async function apiSetDrillMusicVolume(volume, token) {
+  const res = await apiFetch(`${API_BASE_URL}/drill-music/volume`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ volume }),
+  });
+  if (res.status === 401) triggerAuthFailure();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(data.error || tr("ذخیره انجام نشد"));
+  return drParseMusic(data.music);
+}
+async function apiDeleteDrillMusic(token) {
+  const res = await apiFetch(`${API_BASE_URL}/drill-music`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+  if (res.status === 401) triggerAuthFailure();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(data.error || tr("ذخیره انجام نشد"));
+  return drParseMusic(data.music);
+}
+
+// پخش‌کننده‌ی آهنگ: ابتدا کامل دانلود می‌شه (blob)، بعد با یک المان audio (تکرارشونده) و گین WebAudio پخش می‌شه
+// تا بلندی صدا روی همه‌ی گوشی‌ها (حتی آیفون) اعمال بشه. getCtx: تابعی که AudioContext برمی‌گردونه
+function makeDrillMusic(info, getCtx) {
+  let el = null;
+  let gain = null;
+  let blobUrl = null;
+  let ready = false;
+  let wanted = false;
+  let primed = false;
+  let closed = false;
+  let loading = null;
+  let fadeId = null;
+  let vol = drClampVol(info && info.volume);
+  const applyVol = () => {
+    try {
+      if (!el) return;
+      if (gain) { gain.gain.value = vol; el.volume = 1; } else { el.volume = vol; }
+    } catch {}
+  };
+  const ensureEl = () => {
+    if (el) return el;
+    el = new Audio();
+    el.preload = "auto";
+    try { el.setAttribute("playsinline", ""); } catch {}
+    try {
+      const c = getCtx && getCtx();
+      if (c && c.createMediaElementSource) {
+        const src = c.createMediaElementSource(el);
+        gain = c.createGain();
+        gain.gain.value = vol;
+        src.connect(gain);
+        gain.connect(c.destination);
+      }
+    } catch { gain = null; }
+    applyVol();
+    return el;
+  };
+  const clearFade = () => { if (fadeId) { clearInterval(fadeId); fadeId = null; } };
+  const playNow = () => {
+    if (!el || !ready || closed) return;
+    clearFade();
+    applyVol();
+    try {
+      const p = el.play();
+      if (p && p.catch) p.catch(() => {});
+    } catch {}
+  };
+  const halt = (reset) => {
+    wanted = false;
+    clearFade();
+    try {
+      if (el) { el.pause(); if (reset) el.currentTime = 0; }
+    } catch {}
+    applyVol();
+  };
+  return {
+    // باید داخل کلیک کاربر صدا زده بشه تا گوشی‌های سخت‌گیر اجازه‌ی پخش بعدی رو بدن
+    prime() {
+      if (!info || !info.url || primed || ready || closed) return;
+      primed = true;
+      const a = ensureEl();
+      try {
+        a.loop = false;
+        a.src = DR_SILENT_WAV;
+        const p = a.play();
+        if (p && p.catch) p.catch(() => {});
+      } catch {}
+    },
+    load() {
+      if (!info || !info.url || closed) return Promise.resolve(false);
+      if (loading) return loading;
+      loading = (async () => {
+        try {
+          let blob = _drMusicBlob && _drMusicBlob.url === info.url ? _drMusicBlob.blob : null;
+          if (!blob) {
+            const ctl = new AbortController();
+            const tm = setTimeout(() => ctl.abort(), 90000);
+            let r;
+            try { r = await fetch(info.url, { signal: ctl.signal }); } finally { clearTimeout(tm); }
+            if (!r.ok) return false;
+            blob = await r.blob();
+            if (!blob || !blob.size) return false;
+            _drMusicBlob = { url: info.url, blob };
+          }
+          if (closed) return false;
+          blobUrl = URL.createObjectURL(blob);
+          const a = ensureEl();
+          a.loop = true;
+          a.src = blobUrl;
+          ready = true;
+          if (wanted) playNow();
+          return true;
+        } catch {
+          return false;
+        }
+      })();
+      return loading;
+    },
+    isReady() { return ready; },
+    isPlaying() { return Boolean(el && ready && !el.paused); },
+    start() { wanted = true; if (ready) playNow(); },
+    pause() { halt(false); },
+    stop() { halt(true); },
+    // کم‌کم بی‌صدا می‌شه و بعد قطع می‌شه (برای پایان تمرین)
+    fadeOut(ms) {
+      wanted = false;
+      if (!el || !ready || el.paused) { halt(true); return; }
+      clearFade();
+      const v0 = vol;
+      const t0 = Date.now();
+      fadeId = setInterval(() => {
+        const k = Math.min(1, (Date.now() - t0) / (ms || 1200));
+        try { if (gain) gain.gain.value = v0 * (1 - k); else el.volume = v0 * (1 - k); } catch {}
+        if (k >= 1) halt(true);
+      }, 40);
+    },
+    setVolume(v) { vol = drClampVol(v); if (!fadeId) applyVol(); },
+    close() {
+      closed = true;
+      wanted = false;
+      clearFade();
+      try {
+        if (el) { el.pause(); el.removeAttribute("src"); el.load(); }
+      } catch {}
+      if (blobUrl) { try { URL.revokeObjectURL(blobUrl); } catch {} blobUrl = null; }
+      el = null;
+      gain = null;
+    },
+  };
+}
+
+// AudioContext جدا برای پخش آزمایشیِ آهنگ توسط ادمین
+let _drPrevCtx = null;
+function drPreviewCtx() {
+  try {
+    if (!_drPrevCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) _drPrevCtx = new AC();
+    }
+    if (_drPrevCtx && _drPrevCtx.state === "suspended") _drPrevCtx.resume();
+    return _drPrevCtx;
+  } catch {
+    return null;
+  }
+}
+
 // urlMap: فایل‌های آپلودشده توسط ادمین (اولویت اول)؛ اگه نبود، فایل‌های داخل خود اپ (assets/drills)؛ اگه اون هم نبود، بوق
-function makeDrillAudio(urlMap) {
+// musicInfo: { url, volume } آهنگ پس‌زمینه (اگه تمرین باید بدون آهنگ باشه، null)
+function makeDrillAudio(urlMap, musicInfo) {
   let ctx = null;
   const bufs = {};
   let prefExt = null;
@@ -4472,10 +4683,18 @@ function makeDrillAudio(urlMap) {
   const stop = () => {
     try { if (cur) { cur.stop(); cur = null; } } catch {}
   };
+  const music = musicInfo && musicInfo.url ? makeDrillMusic(musicInfo, get) : null;
   return {
+    hasMusic() { return Boolean(music); },
+    musicLoad() { return music ? music.load() : Promise.resolve(false); },
+    musicStart() { if (music) music.start(); },
+    musicPause() { if (music) music.pause(); },
+    musicStop() { if (music) music.stop(); },
+    musicFade(ms) { if (music) music.fadeOut(ms); },
     unlock() {
       const c = get();
       if (!c) return;
+      if (music) music.prime();
       try {
         const b = c.createBuffer(1, 1, 22050);
         const s = c.createBufferSource();
@@ -4514,7 +4733,7 @@ function makeDrillAudio(urlMap) {
     go() { beep(1040, 0.22, 0.3); },
     done() { beep(784, 0.18, 0.3); beep(988, 0.18, 0.3, 0.2); beep(1319, 0.34, 0.3, 0.4); },
     stop,
-    close() { stop(); try { if (ctx) ctx.close(); } catch {} ctx = null; },
+    close() { stop(); if (music) music.close(); try { if (ctx) ctx.close(); } catch {} ctx = null; },
   };
 }
 
@@ -4547,8 +4766,8 @@ function MenuDrillIcon({ className, style }) {
 }
 
 // ---------- صفحه‌ی سفید تمرین ----------
-function DrillRun({ section, levelIdx, minutes, sound, meaning, audio, onExit }) {
-  const lv = section === "guard" ? DR_GUARD : DR_LEVELS[section][levelIdx];
+function DrillRun({ section, levelIdx, minutes, gap, sound, meaning, audio, onExit }) {
+  const lv = section === "guard" ? DR_GUARD : (typeof gap === "number" ? { ...DR_LEVELS[section][levelIdx], gap } : DR_LEVELS[section][levelIdx]);
   const totalMs = (section === "guard" ? DR_GUARD.fixedMinutes : minutes) * 60000;
   const PREP_MS = 5000;
   const holdMs = section === "guard" ? 0 : 1500; // بعد از این مدت کد کمرنگ می‌شه (۰ = همیشه نمایان)
@@ -4592,6 +4811,7 @@ function DrillRun({ section, levelIdx, minutes, sound, meaning, audio, onExit })
     setFaded(false);
     setClock(0);
     setM("prep");
+    audio.musicStart();
     acquireLock();
   };
 
@@ -4600,12 +4820,14 @@ function DrillRun({ section, levelIdx, minutes, sound, meaning, audio, onExit })
     let alive = true;
     const codes = section === "guard" ? ["BACK", "PEEK", "PHILLY"] : section === "punch" ? ["1", "2", "3", "4", "5", "6", "7", "8"] : section === "move" ? ["A", "B", "C", "D"] : DR_ALL_CODES;
     audio.unlock();
+    audio.musicLoad(); // آهنگ پس‌زمینه در پس‌زمینه دانلود می‌شه و به‌محض آماده شدن شروع می‌کنه
     audio.preload(codes).then(() => { if (alive) begin(); });
     return () => {
       alive = false;
       modeRef.current = "idle";
       if (fadeRef.current) clearTimeout(fadeRef.current);
       audio.stop();
+      audio.musicStop();
       releaseLock();
     };
   }, []);
@@ -4630,6 +4852,7 @@ function DrillRun({ section, levelIdx, minutes, sound, meaning, audio, onExit })
   const finish = () => {
     setM("done");
     if (fadeRef.current) clearTimeout(fadeRef.current);
+    audio.musicFade(1500);
     if (soundRef.current) audio.done();
     releaseLock();
   };
@@ -4679,6 +4902,7 @@ function DrillRun({ section, levelIdx, minutes, sound, meaning, audio, onExit })
     if (modeRef.current !== "prep" && modeRef.current !== "run") return;
     baseRef.current += Date.now() - startRef.current;
     audio.stop();
+    audio.musicPause();
     S.current.resumeMode = modeRef.current;
     setM("paused");
   };
@@ -4686,6 +4910,7 @@ function DrillRun({ section, levelIdx, minutes, sound, meaning, audio, onExit })
     audio.unlock();
     startRef.current = Date.now();
     setM(S.current.resumeMode || "run");
+    audio.musicStart();
     acquireLock();
   };
 
@@ -4851,9 +5076,22 @@ const DR_SECTIONS = [
   },
 ];
 const DR_LEVEL_NAMES = ["مبتدی", "متوسط", "حرفه‌ای"];
+// gaps: سرعت دلخواه کاربر (فاصله‌ی ثانیه‌ای بین کدهای پشت‌سرهم داخل ترکیب) برای هر سه سطح؛ null یعنی پیش‌فرض خود سطح
+const DR_GAP_MIN = 0.4;
+const DR_GAP_MAX = 3;
 const DR_DEFAULT_CFG = {
-  punch: { lv: 0, min: 2 }, move: { lv: 0, min: 2 }, mix: { lv: 0, min: 3 }, sound: true, meaning: false,
+  punch: { lv: 0, min: 2, gaps: [null, null, null] },
+  move: { lv: 0, min: 2, gaps: [null, null, null] },
+  mix: { lv: 0, min: 3, gaps: [null, null, null] },
+  sound: true, meaning: false, music: true,
 };
+const drClampGap = (g) => Math.min(DR_GAP_MAX, Math.max(DR_GAP_MIN, Math.round(Number(g) * 10) / 10));
+// فاصله‌ی مؤثر بین کدها برای یک بخش/سطح (دلخواه کاربر یا پیش‌فرض)
+function drGapOf(section, lvIdx, gaps) {
+  const base = DR_LEVELS[section][lvIdx].gap;
+  const g = gaps && gaps[lvIdx];
+  return typeof g === "number" && isFinite(g) ? drClampGap(g) : base;
+}
 
 function DrillCodeRow({ code, admin }) {
   const cat = DR_CODES[code].cat;
@@ -4902,6 +5140,14 @@ function DrillsScreen({ onBack, isAdmin, authToken }) {
   const [adminMsg, setAdminMsg] = useState("");
   const audioMapRef = useRef(null);
   audioMapRef.current = audioMap;
+  const [music, setMusic] = useState(null); // آهنگ پس‌زمینه‌ی ادمین: { url, volume }
+  const [musicBusy, setMusicBusy] = useState(false);
+  const [musicMsg, setMusicMsg] = useState("");
+  const [musicPrev, setMusicPrev] = useState(false); // آهنگ آزمایشی در حال پخشه؟
+  const musicRef = useRef(null);
+  musicRef.current = music;
+  const musicPrevRef = useRef(null);
+  const volTimerRef = useRef(null);
   const previewRef = useRef(null);
   const cfgRef = useRef(cfg);
   cfgRef.current = cfg;
@@ -4929,10 +5175,14 @@ function DrillsScreen({ onBack, isAdmin, authToken }) {
           const fix = (o, d) => ({
             lv: Math.min(2, Math.max(0, Math.round(Number(o && o.lv)) || 0)),
             min: Math.min(5, Math.max(1, Math.round(Number(o && o.min)) || d)),
+            gaps: [0, 1, 2].map((i) => {
+              const g = o && Array.isArray(o.gaps) ? o.gaps[i] : null;
+              return typeof g === "number" && isFinite(g) ? drClampGap(g) : null;
+            }),
           });
           setCfg({
             punch: fix(p.punch, 2), move: fix(p.move, 2), mix: fix(p.mix, 3),
-            sound: p.sound !== false, meaning: p.meaning === true,
+            sound: p.sound !== false, meaning: p.meaning === true, music: p.music !== false,
           });
         }
       } catch {}
@@ -4957,6 +5207,28 @@ function DrillsScreen({ onBack, isAdmin, authToken }) {
       }
     });
     return () => { alive = false; if (previewRef.current) previewRef.current.close(); };
+  }, []);
+
+  // آهنگ پس‌زمینه: از سرور؛ اگه اینترنت نبود از آخرین نسخه‌ی ذخیره‌شده روی گوشی
+  useEffect(() => {
+    let alive = true;
+    apiFetchDrillMusic().then(async (m) => {
+      if (!alive) return;
+      if (m) {
+        setMusic(m);
+        AppStorage.set(DR_MUSIC_KEY, JSON.stringify(m));
+      } else {
+        try {
+          const v = await AppStorage.get(DR_MUSIC_KEY);
+          if (alive && v) setMusic(drParseCachedMusic(JSON.parse(v)));
+        } catch {}
+      }
+    });
+    return () => {
+      alive = false;
+      if (volTimerRef.current) clearTimeout(volTimerRef.current);
+      if (musicPrevRef.current) { musicPrevRef.current.close(); musicPrevRef.current = null; }
+    };
   }, []);
 
   const saveAudioMap = (m) => {
@@ -5006,6 +5278,76 @@ function DrillsScreen({ onBack, isAdmin, authToken }) {
     if (!a.has(code)) { setAdminMsg("این فایل پخش نشد؛ فرمت mp3 یا m4a رو امتحان کن"); return; }
     a.play(code, DR_CODES[code].cat);
   };
+  // ---- آهنگ پس‌زمینه (ادمین) ----
+  const stopMusicPreview = () => {
+    if (musicPrevRef.current) { musicPrevRef.current.close(); musicPrevRef.current = null; }
+    setMusicPrev(false);
+  };
+  const saveMusic = (m) => {
+    setMusic(m);
+    AppStorage.set(DR_MUSIC_KEY, JSON.stringify(m));
+  };
+  const pickMusic = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus";
+    input.onchange = async () => {
+      const f = input.files && input.files[0];
+      if (!f) return;
+      setMusicMsg("");
+      if (f.size > DR_MUSIC_MAX_BYTES) { setMusicMsg("حجم آهنگ بیشتر از ۱۵ مگابایته؛ یه فایل کم‌حجم‌تر (مثلاً mp3 با کیفیت ۱۲۸) بذار"); return; }
+      stopMusicPreview();
+      setMusicBusy(true);
+      try {
+        const m = await apiUploadDrillMusic(f, authToken);
+        saveMusic(m);
+        setMusicMsg("آهنگ ذخیره شد ✓");
+      } catch (e) { setMusicMsg(e.message || "خطا"); }
+      finally { setMusicBusy(false); }
+    };
+    input.click();
+  };
+  const delMusic = async () => {
+    setMusicMsg("");
+    stopMusicPreview();
+    setMusicBusy(true);
+    try {
+      const m = await apiDeleteDrillMusic(authToken);
+      saveMusic(m);
+      setMusicMsg("آهنگ حذف شد");
+    } catch (e) { setMusicMsg(e.message || "خطا"); }
+    finally { setMusicBusy(false); }
+  };
+  const toggleMusicPreview = async () => {
+    setMusicMsg("");
+    if (musicPrevRef.current) { stopMusicPreview(); return; }
+    const info = musicRef.current;
+    if (!info || !info.url) return;
+    const mp = makeDrillMusic(info, drPreviewCtx);
+    musicPrevRef.current = mp;
+    setMusicPrev(true);
+    mp.prime();
+    mp.start();
+    setMusicBusy(true);
+    const ok = await mp.load();
+    setMusicBusy(false);
+    if (musicPrevRef.current !== mp) return;
+    if (!ok) { stopMusicPreview(); setMusicMsg("آهنگ پخش نشد؛ فرمت mp3 یا m4a رو امتحان کن"); }
+  };
+  // بلندی صدا: همون لحظه روی پخش آزمایشی اعمال می‌شه و کمی بعد از آخرین تغییر روی سرور ذخیره می‌شه
+  const changeMusicVolume = (v) => {
+    const cur = musicRef.current || { url: null, volume: DR_MUSIC_DEF_VOL };
+    const nv = drClampVol(v);
+    saveMusic({ ...cur, volume: nv });
+    if (musicPrevRef.current) musicPrevRef.current.setVolume(nv);
+    if (volTimerRef.current) clearTimeout(volTimerRef.current);
+    volTimerRef.current = setTimeout(async () => {
+      try {
+        await apiSetDrillMusicVolume(nv, authToken);
+        setMusicMsg("بلندی صدا ذخیره شد ✓");
+      } catch (e) { setMusicMsg(e.message || "خطا"); }
+    }, 600);
+  };
   const adminFor = (code) => isAdmin ? {
     has: Boolean(audioMap && audioMap[code]),
     busy: busyCode === code,
@@ -5041,10 +5383,16 @@ function DrillsScreen({ onBack, isAdmin, authToken }) {
   }, []);
 
   const startRun = (section) => {
-    const audio = makeDrillAudio(audioMapRef.current);
-    audio.unlock(); // باید داخل کلیک کاربر باشه تا گوشی اجازه‌ی پخش صدا بده
     const c = cfgRef.current;
-    setRun({ section, lv: section === "guard" ? 0 : c[section].lv, min: section === "guard" ? 1 : c[section].min, audio });
+    const mi = musicRef.current;
+    const audio = makeDrillAudio(audioMapRef.current, c.sound && c.music && mi && mi.url ? mi : null);
+    audio.unlock(); // باید داخل کلیک کاربر باشه تا گوشی اجازه‌ی پخش صدا بده
+    setRun({
+      section, audio,
+      lv: section === "guard" ? 0 : c[section].lv,
+      min: section === "guard" ? 1 : c[section].min,
+      gap: section === "guard" ? null : drGapOf(section, c[section].lv, c[section].gaps),
+    });
   };
   const exitRun = () => {
     if (runRef.current) runRef.current.audio.close();
@@ -5065,10 +5413,17 @@ function DrillsScreen({ onBack, isAdmin, authToken }) {
     const sc = cfg[sec.id] || { lv: 0, min: 1 };
     const lvList = sec.levels ? DR_LEVELS[sec.id] : null;
     const lvCfg = lvList ? lvList[sc.lv] : DR_GUARD;
+    const curGap = lvList ? drGapOf(sec.id, sc.lv, sc.gaps) : 0;
+    const gapCustom = Boolean(lvList) && curGap !== lvCfg.gap;
+    const setGap = (g) => {
+      const arr = (sc.gaps || [null, null, null]).slice();
+      arr[sc.lv] = g;
+      updateSec(sec.id, { gaps: arr });
+    };
     return (
       <div className="flex-1 overflow-y-auto px-5 pt-3 pb-8" dir={APP_DIR}>
         {run && (
-          <DrillRun section={run.section} levelIdx={run.lv} minutes={run.min} sound={cfg.sound} meaning={cfg.meaning} audio={run.audio} onExit={exitRun} />
+          <DrillRun section={run.section} levelIdx={run.lv} minutes={run.min} gap={run.gap} sound={cfg.sound} meaning={cfg.meaning} audio={run.audio} onExit={exitRun} />
         )}
         <div className="flex items-center justify-between mb-3">
           {backBtn(() => setView("hub"))}
@@ -5136,6 +5491,41 @@ function DrillsScreen({ onBack, isAdmin, authToken }) {
                 </div>
               )}
             </div>
+
+            {/* سرعت پخش پشت‌سرهم کدها داخل ترکیب (برای هر سطح جداگانه ذخیره می‌شه) */}
+            {lvCfg.n > 1 && (
+              <div className="rounded-xl px-3 py-2.5 mt-2" style={{ background: "#17161A", border: "1px solid #2c2a31" }}>
+                <div className="flex items-center justify-between gap-2">
+                  <span style={{ ...F, color: "#F3EEE6" }} className="text-sm font-black">{tr("سرعت پخش پشت‌سرهم کدها")}</span>
+                  {gapCustom && (
+                    <button
+                      onClick={() => setGap(null)}
+                      style={{ ...F, background: "#26242A", color: "#CFC9BF", border: "1px solid #3a3840", borderRadius: 8, padding: "3px 10px", fontSize: 11, fontWeight: 800 }}
+                    >{tr("پیش‌فرض")}</button>
+                  )}
+                </div>
+                <div className="flex items-center gap-3 mt-3" dir="ltr">
+                  <span style={{ ...F, color: "#8A8790" }} className="text-[11px] font-bold shrink-0">{tr("کند")}</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.round((DR_GAP_MAX - DR_GAP_MIN) * 10)}
+                    step={1}
+                    value={Math.round((DR_GAP_MAX - curGap) * 10)}
+                    onChange={(e) => setGap(drClampGap(DR_GAP_MAX - Number(e.target.value) / 10))}
+                    aria-label={tr("سرعت پخش پشت‌سرهم کدها")}
+                    style={{ flex: 1, accentColor: sec.color, height: 28 }}
+                  />
+                  <span style={{ ...F, color: "#8A8790" }} className="text-[11px] font-bold shrink-0">{tr("تند")}</span>
+                </div>
+                <div style={{ ...F, color: sec.color }} className="text-center text-sm font-black mt-1">
+                  {tr("هر {s} ثانیه یک کد", { s: curGap.toFixed(1) })}
+                </div>
+                <div style={{ ...F, color: "#8A8790" }} className="text-[11px] leading-5 mt-1">
+                  {tr("هر چه عدد کمتر باشد، کدها سریع‌تر پشت‌سرهم می‌آیند. اگر صدای یک کد از این فاصله بلندتر باشد، کد بعدی بعد از تمام شدن آن پخش می‌شود.")}
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "#17161A", border: "1px solid #2c2a31" }}>
@@ -5156,6 +5546,7 @@ function DrillsScreen({ onBack, isAdmin, authToken }) {
             />
           )}
           <TimerToggle label={tr("صدا")} on={cfg.sound} onChange={(v) => update({ sound: v })} />
+          {music && music.url && <TimerToggle label={tr("موسیقی پس‌زمینه")} on={cfg.music} onChange={(v) => update({ music: v })} />}
           <TimerToggle label={tr("نمایش معنی کد زیر آن")} on={cfg.meaning} onChange={(v) => update({ meaning: v })} />
           <button
             onClick={() => startRun(sec.id)}
@@ -5205,6 +5596,59 @@ function DrillsScreen({ onBack, isAdmin, authToken }) {
           <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#CFC9BF" }} className="text-[11px] leading-5 mt-1">
             برای بارگذاری صدا، وارد هر بخش شو؛ زیر هر کد دکمه‌ی «بارگذاری صدا» هست.
           </div>
+        </div>
+      )}
+
+      {isAdmin && (
+        <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "#17161A", border: "1px dashed #F3EEE6" }}>
+          <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-xs font-black">آهنگ پس‌زمینه‌ی تمرین (فقط ادمین)</div>
+          <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#CFC9BF" }} className="text-[11px] leading-5 mt-1">
+            آهنگی که اینجا بذاری، موقع تمرین برای همه‌ی کاربرا (به‌صورت تکرارشونده) پخش می‌شه و هر کاربر می‌تونه از صفحه‌ی تنظیمات هر بخش خاموشش کنه. فرمت‌های مجاز: mp3، m4a، wav و ogg؛ حداکثر ۱۵ مگابایت.
+          </div>
+          <div className="flex items-center gap-2 flex-wrap mt-2">
+            <span style={{ fontFamily: "Vazirmatn, sans-serif", color: music && music.url ? "#4DA3FF" : "#8A8790" }} className="text-[11px] font-bold flex-1">
+              {music && music.url ? "🎵 آهنگ دارد" : "بدون آهنگ"}
+            </span>
+            {music && music.url && (
+              <button
+                disabled={musicBusy && !musicPrev}
+                onClick={toggleMusicPreview}
+                style={{ fontFamily: "Vazirmatn, sans-serif", borderRadius: 8, padding: "4px 10px", fontSize: 11, fontWeight: 800, background: "#1d2530", color: "#CFE3FF", border: "1px solid rgba(77,163,255,0.5)" }}
+              >{musicPrev ? (musicBusy ? "در حال بارگیری…" : "■ توقف") : "▶ پخش آزمایشی"}</button>
+            )}
+            <button
+              disabled={musicBusy}
+              onClick={pickMusic}
+              style={{ fontFamily: "Vazirmatn, sans-serif", borderRadius: 8, padding: "4px 10px", fontSize: 11, fontWeight: 800, background: "#F3EEE6", color: "#0B0B0D", opacity: musicBusy ? 0.6 : 1 }}
+            >{musicBusy && !musicPrev ? "..." : music && music.url ? "جایگزینی" : "بارگذاری آهنگ"}</button>
+            {music && music.url && (
+              <button
+                disabled={musicBusy}
+                onClick={delMusic}
+                style={{ fontFamily: "Vazirmatn, sans-serif", borderRadius: 8, padding: "4px 10px", fontSize: 11, fontWeight: 800, background: "#3a1418", color: "#FF6B76" }}
+              >حذف</button>
+            )}
+          </div>
+          <div className="flex items-center gap-3 mt-3" dir="ltr">
+            <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#8A8790" }} className="text-[11px] font-bold shrink-0">🔈</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={Math.round(drClampVol(music ? music.volume : DR_MUSIC_DEF_VOL) * 100)}
+              onChange={(e) => changeMusicVolume(Number(e.target.value) / 100)}
+              aria-label="بلندی صدای آهنگ"
+              style={{ flex: 1, accentColor: "#D91E2B", height: 28 }}
+            />
+            <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", minWidth: 40, textAlign: "right" }} className="text-xs font-black shrink-0">
+              {Math.round(drClampVol(music ? music.volume : DR_MUSIC_DEF_VOL) * 100)}٪
+            </span>
+          </div>
+          <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#8A8790" }} className="text-[11px] leading-5 mt-1">
+            بلندی صدا رو کم نگه دار تا صدای مربی (کدها) واضح شنیده بشه؛ برای امتحان، «پخش آزمایشی» رو بزن و همزمان اسلایدر رو جابه‌جا کن.
+          </div>
+          {musicMsg && <div style={{ fontFamily: "Vazirmatn, sans-serif", color: musicMsg.indexOf("✓") >= 0 ? "#4DA3FF" : "#FF6B76" }} className="text-xs font-bold mt-2">{musicMsg}</div>}
         </div>
       )}
 
@@ -9388,18 +9832,37 @@ function HmHero({ lesson, chapterTitle, percent, onContinue }) {
     </button>
   );
 }
+// کلیدهای میانبر صفحه‌ی هوم: هر کلید یک مستطیل به عرض صفحه (هم‌اندازه‌ی ردیف قبلی ≈ ۹۰ پیکسل) با شیشه‌ی مات نوک‌مدادی؛
+// عکس اول سمت شروعِ زبان (در فارسی و عربی راست، در بقیه‌ی زبان‌ها چپ) و اسم کنار عکس
+const HM_SC_GLASS = {
+  background: "repeating-linear-gradient(115deg, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 2px, transparent 2px, transparent 6px), linear-gradient(145deg, rgba(96,99,107,0.58) 0%, rgba(56,58,64,0.64) 52%, rgba(34,35,40,0.7) 100%)",
+  WebkitBackdropFilter: "blur(14px) saturate(115%)",
+  backdropFilter: "blur(14px) saturate(115%)",
+  border: "1px solid rgba(255,255,255,0.16)",
+  boxShadow: "0 6px 18px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.14), inset 0 -1px 0 rgba(0,0,0,0.35)",
+};
 function HmShortcuts({ items }) {
   return (
-    <div className="grid grid-cols-4 gap-2" style={{ margin: "0 -20px", padding: "8px 20px 4px", background: "transparent" }}>
+    <div className="flex flex-col gap-2.5" style={{ padding: "8px 0 4px" }}>
       {items.map((it) => (
-        <button key={it.key} onClick={it.onClick} className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform">
-          <img src={it.img} alt="" draggable={false} style={{ width: 64, height: 64, objectFit: "contain", filter: "drop-shadow(0 4px 8px rgba(0,0,0,0.55))" }} />
+        <button
+          key={it.key}
+          onClick={it.onClick}
+          dir={APP_DIR}
+          data-testid={"shortcut-" + it.key}
+          className="w-full flex items-center gap-3.5 active:scale-[0.98] transition-transform"
+          style={{ ...HM_SC_GLASS, height: 90, padding: "0 14px", borderRadius: 18, textAlign: "start" }}
+        >
+          <img src={it.img} alt="" draggable={false} style={{ width: 70, height: 70, flexShrink: 0, objectFit: "contain", filter: "drop-shadow(0 3px 6px rgba(0,0,0,0.55))" }} />
           <span
-            style={{ fontFamily: "Vazirmatn, sans-serif", background: "linear-gradient(180deg, #FFFFFF 0%, #DDE3EA 38%, #8A94A0 62%, #F4F7FA 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent", filter: "drop-shadow(0 1px 4px rgba(0,0,0,0.7))" }}
-            className="text-[13px] font-black text-center leading-5 whitespace-nowrap"
+            style={{ fontFamily: "Vazirmatn, sans-serif", background: "linear-gradient(180deg, #FFFFFF 0%, #DDE3EA 38%, #8A94A0 62%, #F4F7FA 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent", filter: "drop-shadow(0 1px 4px rgba(0,0,0,0.7))", textAlign: "start" }}
+            className="flex-1 text-[17px] font-black leading-7"
           >
             {it.label}
           </span>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(243,238,230,0.55)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: APP_DIR === "rtl" ? "scaleX(-1)" : "none" }} aria-hidden="true">
+            <path d="M9 5l7 7-7 7" />
+          </svg>
         </button>
       ))}
     </div>
@@ -9631,10 +10094,11 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
 
                 <div className="mt-5">
                   <HmShortcuts items={[
-                    { key: "boxsci", label: tr("علوم بوکس"), img: "assets/sc-boxsci.webp", onClick: () => onNavigate("boxsci") },
-                    { key: "timer", label: tr("تایمر"), img: "assets/sc-timer.webp", onClick: () => onNavigate("timer") },
-                    { key: "programs", label: tr("برنامه من"), img: "assets/sc-programs.webp", onClick: () => onNavigate("programs") },
-                    { key: "journey", label: tr("مسیر من"), img: "assets/sc-journey.webp", onClick: () => onNavigate("journey") },
+                    { key: "drills", label: tr("تمرینات پیشرفته"), img: "assets/sc-drills.webp?v=37", onClick: () => onNavigate("drills") },
+                    { key: "programs", label: tr("برنامه من"), img: "assets/sc-programs.webp?v=37", onClick: () => onNavigate("programs") },
+                    { key: "journey", label: tr("مسیر من"), img: "assets/sc-journey.webp?v=37", onClick: () => onNavigate("journey") },
+                    { key: "timer", label: tr("تایمر"), img: "assets/sc-timer.webp?v=37", onClick: () => onNavigate("timer") },
+                    { key: "boxsci", label: tr("علوم بوکس"), img: "assets/sc-boxsci.webp?v=37", onClick: () => onNavigate("boxsci") },
                   ]} />
                 </div>
 
