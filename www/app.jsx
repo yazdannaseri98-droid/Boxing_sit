@@ -4182,19 +4182,19 @@ const DR_ALL_CODES = Object.keys(DR_CODES);
 // این عددها رو می‌شه راحت تغییر داد؛ فقط همین‌جاست.
 const DR_LEVELS = {
   punch: [
-    { n: 4, gap: 1.3, pause: 5 },
-    { n: 6, gap: 1.0, pause: 4 },
-    { n: 8, gap: 0.8, pause: 3 },
+    { n: 4, gap: 1.0, pause: 5 },
+    { n: 6, gap: 0.8, pause: 4 },
+    { n: 8, gap: 0.6, pause: 3 },
   ],
   move: [
     { n: 1, gap: 1.0, pause: 3 },
-    { n: 2, gap: 1.4, pause: 4 },
-    { n: 4, gap: 1.1, pause: 3 },
+    { n: 2, gap: 1.0, pause: 4 },
+    { n: 4, gap: 0.8, pause: 3 },
   ],
   mix: [
-    { n: 4, gap: 1.35, pause: 5 },
-    { n: 6, gap: 1.05, pause: 4 },
-    { n: 8, gap: 0.85, pause: 3 },
+    { n: 4, gap: 1.0, pause: 5 },
+    { n: 6, gap: 0.8, pause: 4 },
+    { n: 8, gap: 0.6, pause: 3 },
   ],
 };
 const DR_GUARD = { n: 1, gap: 3, pause: 3, fixedMinutes: 1 };
@@ -4701,7 +4701,7 @@ function makeDrillAudio(urlMap, musicInfo) {
         if (!r.ok) continue;
         const ct = (r.headers.get("content-type") || "").toLowerCase();
         if (ct.indexOf("text/html") >= 0) continue;
-        bufs[code] = await decode(c, await r.arrayBuffer());
+        bufs[code] = drTrim(c, await decode(c, await r.arrayBuffer()));
         if (cd.ext) prefExt = cd.ext;
         return;
       } catch {}
@@ -4949,7 +4949,7 @@ function DrillRun({ section, levelIdx, minutes, gap, sound, meaning, audio, onEx
       const d = audio.dur(code);
       st.i++;
       const firedAt = st.nextAt;
-      st.nextAt += Math.max(last ? lv.pause : lv.gap, d + (last ? 0.3 : 0.12)) * 1000;
+      st.nextAt += Math.max(last ? lv.pause : lv.gap, d + (last ? 0.3 : 0.03)) * 1000;
       if (last) {
         st.combo = drNextCombo(section, lv, st.prev, st.stats);
         st.prev = st.combo;
@@ -5152,7 +5152,24 @@ const DR_SECTIONS = [
 ];
 const DR_LEVEL_NAMES = ["مبتدی", "متوسط", "حرفه‌ای"];
 // gaps: سرعت دلخواه کاربر (فاصله‌ی ثانیه‌ای بین کدهای پشت‌سرهم داخل ترکیب) برای هر سه سطح؛ null یعنی پیش‌فرض خود سطح
-const DR_GAP_MIN = 0.4;
+// سکوت اول و آخر فایل صدا رو می‌بُره تا کدها بتونن نزدیک‌تر به هم پخش بشن
+function drTrim(ctx, buf) {
+  try {
+    const d = buf.getChannelData(0);
+    let peak = 0;
+    for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+    let a = 0, b = d.length - 1;
+    while (a < b && Math.abs(d[a]) < peak * 0.03) a++;
+    while (b > a && Math.abs(d[b]) < peak * 0.03) b--;
+    a = Math.max(0, a - Math.floor(buf.sampleRate * 0.01));
+    b = Math.min(d.length, b + Math.floor(buf.sampleRate * 0.05));
+    if (!peak || b - a < 1) return buf;
+    const out = ctx.createBuffer(buf.numberOfChannels, b - a, buf.sampleRate);
+    for (let ch = 0; ch < buf.numberOfChannels; ch++) out.getChannelData(ch).set(buf.getChannelData(ch).subarray(a, b));
+    return out;
+  } catch { return buf; }
+}
+const DR_GAP_MIN = 0.2;
 const DR_GAP_MAX = 3;
 const DR_DEFAULT_CFG = {
   punch: { lv: 0, min: 2, gaps: [null, null, null] },
@@ -5524,7 +5541,481 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
   );
 }
 
-function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, onSubscribe }) {
+// ---------- تقویت شوک ضربات ----------
+const SH_T = { // کلید: اسم، x، y، شعاع
+  J: ["چپ", 150, 40, 24], C: ["راست", 210, 40, 24],
+  HL: ["هوک چپ", 36, 40, 23], HR: ["هوک راست", 324, 40, 23],
+  UL: ["آپرکات چپ", 108, 112, 26], UR: ["آپرکات راست", 252, 112, 26],
+  BL: ["بادی‌شات چپ", 36, 184, 23], BR: ["بادی‌شات راست", 324, 184, 23],
+  SL: ["شکم چپ", 180, 184, 58], SR: ["شکم راست", 180, 184, 58],
+};
+const SH_PAIRS = [["J", "C"], ["HL", "HR"], ["UL", "UR"], ["BL", "BR"], ["SL", "SR"]];
+const SH_COMBOS = ["J C HL C", "J J C HL", "J C UL C", "J SR HL C", "BL C HL C", "J C BL HR", "UL UR HL C", "J C HL C J",
+  "J UR HL C SL", "J C SL SR HL C", "J J C HL UR HL", "BL BR UL UR HL HR", "J C HL BR HL C J", "SL SR J C UL UR HL C", "J C BL C HL UR J C"].map((x) => x.split(" "));
+const SH_MODES = [
+  { name: "ضربه تکی", sub: "مبتدی", gap: 2.2, lo: 1, hi: 4, rest: 0,
+    text: "هر بار فقط یک دایره روشن می‌شود. هدف، ساختن «شوک» در همان یک ضربه است. بعد از هر ضربه دستت را شل کن، به گارد برگرد و منتظر بوق بعدی بمان." },
+  { name: "اتصال شوک", sub: "دو ضربه همجنس", gap: 0.7, lo: 0.4, hi: 1.2, rest: 3,
+    text: "دو ضربه همجنس پشت سر هم روشن می‌شوند. ضربه اول را بزن و مشتت را محکم نگه دار. با همان سرعت به گارد برگردان تا نیروی برگشت، چرخش لگن و ضربه دوم را پرتاب کند." },
+  { name: "حرفه‌ای", sub: "۴ تا ۸ ضربه", gap: 0.6, lo: 0.3, hi: 1, rest: 4,
+    text: "ترکیب‌های ۴ تا ۸ ضربه‌ای. هر ضربه شوک کامل خودش را دارد و برگشت هر دست، ضربه بعدی را می‌سازد. اول دقیق بزن، بعد سرعت را بالا ببر. نفس را با هر ضربه کوتاه بیرون بده." },
+];
+function shPick(mode, hooks, level, prev) {
+  const ok = (k) => hooks || k[0] !== "H";
+  const rnd = (a) => a[Math.floor(Math.random() * a.length)];
+  let c;
+  do {
+    if (mode === 0) c = [rnd(Object.keys(SH_T).filter(ok))];
+    else if (mode === 1) { c = [...rnd(SH_PAIRS.filter((p) => ok(p[0])))]; if (Math.random() < 0.3) c.reverse(); }
+    else c = rnd(SH_COMBOS.filter((x) => x.every(ok) && (level ? x.length >= 6 : x.length <= 5)));
+  } while (c.join() === prev);
+  return c;
+}
+function ShockBoard({ on, hooks }) {
+  const lit = (k) => on === k;
+  const label = { fontFamily: "Vazirmatn, sans-serif", fontWeight: 900, textAnchor: "middle", dominantBaseline: "middle" };
+  return (
+    <svg viewBox="0 0 360 360" data-testid="shock-board" style={{ width: "100%", maxWidth: 420, maxHeight: "62vh", display: "block" }} direction="rtl">
+      <defs>
+        <radialGradient id="shGlow"><stop offset="35%" stopColor="#39FF88" stopOpacity="0.95" /><stop offset="100%" stopColor="#39FF88" stopOpacity="0" /></radialGradient>
+        <linearGradient id="shBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#1d1b20" /><stop offset="1" stopColor="#08080a" /></linearGradient>
+        <linearGradient id="shChrome" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffffff" /><stop offset="0.5" stopColor="#77767c" /><stop offset="1" stopColor="#e8e8ec" /></linearGradient>
+      </defs>
+      <rect x="4" y="4" width="352" height="352" rx="28" fill="url(#shBg)" stroke="#D91E2B" strokeWidth="5" />
+      <path d="M36 40H324V328H36Z M36 40L180 184L324 40" fill="none" stroke="url(#shChrome)" strokeWidth="3.5" strokeLinejoin="round" />
+      {Object.entries(SH_T).filter(([k]) => (hooks || k[0] !== "H") && k[0] !== "S").map(([k, [name, x, y, r]]) => (
+        <g key={k}>
+          {lit(k) && <circle cx={x} cy={y} r={r * 2} fill="url(#shGlow)" />}
+          <circle cx={x} cy={y} r={r} fill={lit(k) ? "#2BE070" : "#201e24"} stroke={lit(k) ? "#ffffff" : "#D91E2B"} strokeWidth="3" />
+          <text x={x} y={y} fontSize={name.length > 4 ? 9 : 12} fill={lit(k) ? "#04210F" : "#cfcdd4"} style={label}>{name.replace("‌شات", "").replace("آپرکات", "آپر")}</text>
+        </g>
+      ))}
+      {(lit("SL") || lit("SR")) && <circle cx={lit("SL") ? 152 : 208} cy="184" r="78" fill="url(#shGlow)" />}
+      <path d="M180 126a58 58 0 0 0 0 116z" fill={lit("SL") ? "#2BE070" : "#26232b"} stroke="#D91E2B" strokeWidth="3" />
+      <path d="M180 126a58 58 0 0 1 0 116z" fill={lit("SR") ? "#2BE070" : "#26232b"} stroke="#D91E2B" strokeWidth="3" />
+      <text x="151" y="184" fontSize="12" fill={lit("SL") ? "#04210F" : "#cfcdd4"} style={label}>شکم چپ</text>
+      <text x="209" y="184" fontSize="12" fill={lit("SR") ? "#04210F" : "#cfcdd4"} style={label}>شکم راست</text>
+    </svg>
+  );
+}
+
+function ShockScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
+  const [cfg, setCfg] = useState({ mode: 0, level: 0, min: 2, sound: true, names: true, hooks: true, gaps: SH_MODES.map((m) => m.gap), rests: SH_MODES.map((m) => m.rest) });
+  const [live, setLive] = useState(null);
+  const [music, setMusic] = useState(null);
+  const [beepUrl, setBeepUrl] = useState(null);
+  const [msg, setMsg] = useState("");
+  const [paused, setPaused] = useState(false);
+  const gate = useTrainGate();
+  const R = useRef({});
+  const prevRef = useRef(null);
+  const volT = useRef(null);
+  const F = { fontFamily: "Vazirmatn, sans-serif" };
+  const M = SH_MODES[cfg.mode], gap = cfg.gaps[cfg.mode], rest = cfg.rests[cfg.mode];
+  const stopPreview = () => { prevRef.current && prevRef.current.close(); prevRef.current = null; };
+  const stop = () => {
+    const r = R.current;
+    clearInterval(r.timer);
+    try { r.mp && r.mp.close(); r.ctx && r.ctx.close(); } catch {}
+    try { window.Capacitor?.Plugins?.KeepAwake?.allowSleep?.(); r.lock?.release?.(); } catch {}
+    R.current = {}; setLive(null); setPaused(false);
+  };
+  const pause = () => { const r = R.current; if (!r.ctx) return; r.ctx.suspend(); r.mp && r.mp.pause(); setPaused(true); };
+  const resume = () => { const r = R.current; if (!r.ctx) return; r.ctx.resume(); r.mp && r.mp.start(); setPaused(false); };
+  useEffect(() => {
+    let alive = true;
+    AppStorage.get("shock-cfg").then((v) => { try { if (alive && v) setCfg((c) => ({ ...c, ...JSON.parse(v) })); } catch {} });
+    apiFetchDrillMusic("/shock").then((m) => { if (alive && m) setMusic(m); });
+    apiFetchDrillAudio().then((m) => { if (alive && m) setBeepUrl(m.BEEP || null); });
+    window.__rhyBack = () => { if (R.current.ctx) { stop(); return true; } return false; };
+    const vis = () => { if (document.visibilityState === "hidden") pause(); };
+    document.addEventListener("visibilitychange", vis);
+    return () => { alive = false; window.__rhyBack = null; document.removeEventListener("visibilitychange", vis); clearTimeout(volT.current); stopPreview(); stop(); };
+  }, []);
+  const update = (patch) => { const next = { ...cfg, ...patch }; setCfg(next); AppStorage.set("shock-cfg", JSON.stringify(next)); };
+  const setAt = (key, v) => update({ [key]: cfg[key].map((x, i) => (i === cfg.mode ? v : x)) });
+  const beep = (t) => { // بوق بلند، یا فایل ادمین
+    const r = R.current;
+    const g = r.ctx.createGain(); g.connect(r.ctx.destination);
+    if (r.buf) { const s = r.ctx.createBufferSource(); s.buffer = r.buf; s.connect(g); s.start(t); s.stop(t + 0.6); return; }
+    const o = r.ctx.createOscillator(); o.type = "square"; o.frequency.value = 1250;
+    g.gain.setValueAtTime(0.9, t); g.gain.setValueAtTime(0.9, t + 0.14); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    o.connect(g); o.start(t); o.stop(t + 0.21);
+  };
+  const loop = () => {
+    const r = R.current, total = cfg.min * 60;
+    const start = r.ctx.currentTime + 5;
+    let until = start, phase = "prep", combo = [], times = [], ticked = 0, fired = 0;
+    r.timer = setInterval(() => {
+      const now = r.ctx.currentTime;
+      if (phase === "prep" && now < until && r.ctx.state === "running") {
+        const n = Math.ceil(until - now);
+        if (n !== ticked) { ticked = n; rhTick(r.ctx); }
+      }
+      if (now >= until) {
+        if (now - start >= total) { clearInterval(r.timer); r.mp && r.mp.fade && r.mp.fade(1500); setLive((x) => ({ ...x, phase: "done", on: null, left: 0 })); return; }
+        combo = shPick(cfg.mode, cfg.hooks, cfg.level, combo.join());
+        times = combo.map((_, i) => now + 0.08 + i * gap);
+        if (cfg.sound) times.forEach(beep);
+        fired += combo.length;
+        phase = "play";
+        until = times[times.length - 1] + (cfg.mode === 0 ? gap : rest);
+      }
+      const i = times.filter((t) => t <= now).length - 1;
+      const on = phase === "play" && i >= 0 && now - times[i] < Math.min(0.55, gap * 0.75) ? combo[i] : null;
+      setLive({ phase, combo, i, on, fired, left: Math.max(0, total - Math.max(0, now - start)), count: Math.ceil(until - now) });
+    }, 30);
+  };
+  const start = () => {
+    if (!isAdmin && !isPaid) { onSubscribe && onSubscribe(); return; }
+    stopPreview();
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AC(); ctx.resume();
+    const mp = music && music.url ? makeDrillMusic(music, () => ctx) : null;
+    mp && mp.prime();
+    const abort = () => { mp && mp.close(); ctx.close(); };
+    gate.run(async () => {
+      let buf = null;
+      try {
+        const m = await apiFetchDrillAudio();
+        if (!m) throw new Error("net");
+        if (m.BEEP) { const res = await fetch(m.BEEP); if (!res.ok) throw new Error("net"); buf = await ctx.decodeAudioData(await res.arrayBuffer()); }
+      } catch { abort(); gate.fail(); return; }
+      R.current = { ctx, mp, buf };
+      if (mp) { mp.start(); mp.load(); }
+      try { window.Capacitor?.Plugins?.KeepAwake?.keepAwake?.(); navigator.wakeLock?.request("screen").then((l) => { R.current.lock = l; }).catch(() => {}); } catch {}
+      setLive({ phase: "prep", combo: [], i: -1, on: null, fired: 0, left: cfg.min * 60, count: 5 });
+      loop();
+    }, abort);
+  };
+  const upload = (max, fn) => {
+    const input = document.createElement("input");
+    input.type = "file"; input.accept = "audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus";
+    input.onchange = async () => {
+      const f = input.files && input.files[0];
+      if (!f) return;
+      if (f.size > max) { setMsg("حجم فایل زیاد است"); return; }
+      setMsg("در حال بارگذاری…");
+      try { await fn(f); setMsg("ذخیره شد ✓"); } catch (e) { setMsg(e.message || "خطا"); }
+    };
+    input.click();
+  };
+  const act = async (fn) => { try { await fn(); setMsg("انجام شد ✓"); } catch (e) { setMsg(e.message || "خطا"); } };
+  const preview = () => { if (prevRef.current) { stopPreview(); return; } const mp = makeDrillMusic(music, drPreviewCtx); prevRef.current = mp; mp.prime(); mp.start(); mp.load(); };
+  const volume = (v) => {
+    const nv = drClampVol(v);
+    setMusic((m) => ({ ...m, volume: nv }));
+    prevRef.current && prevRef.current.setVolume(nv);
+    clearTimeout(volT.current);
+    volT.current = setTimeout(() => act(() => apiSetDrillMusicVolume(nv, authToken, "/shock")), 600);
+  };
+  const red = "#D91E2B";
+
+  if (live) {
+    const done = live.phase === "done", total = cfg.min * 60;
+    const big = { flex: 1, borderRadius: 16, padding: "14px 0", fontWeight: 900, fontSize: 16 };
+    return (
+      <div dir={APP_DIR} data-testid="shock-run" style={{ ...F, position: "fixed", inset: 0, zIndex: 9999, background: "#fff", color: "#0B0B0D", display: "flex", flexDirection: "column", paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}>
+        <div style={{ padding: "12px 16px 0" }}>
+          <div className="flex items-center justify-between">
+            <button onClick={stop} aria-label="exit" style={{ width: 46, height: 46, borderRadius: 23, border: "2px solid #E3E1DC", fontWeight: 900 }}>✕</button>
+            <div dir="ltr" style={{ fontSize: 34, fontWeight: 900 }}>{fmtMMSS(live.left)}</div>
+            <div style={{ width: 46 }} />
+          </div>
+          <div dir="ltr" style={{ height: 5, background: "#EEECE8", marginTop: 12 }}><div style={{ height: "100%", background: red, width: `${done ? 100 : (1 - live.left / total) * 100}%` }} /></div>
+        </div>
+        <div className="flex-1 flex flex-col items-center justify-center px-3 relative" style={{ minHeight: 0, gap: 12 }}>
+          <ShockBoard on={live.on} hooks={cfg.hooks} />
+          {live.phase === "prep" && <div className="absolute inset-0 flex items-center justify-center" style={{ background: "rgba(255,255,255,0.9)", color: red, fontSize: "min(62vw, 36vh)", fontWeight: 900 }} dir="ltr">{live.count}</div>}
+          <div style={{ minHeight: 34, fontSize: 24, fontWeight: 900, color: done ? "#0B0B0D" : "#12914A" }}>
+            {done ? `تمرین تمام شد! ${live.fired} ضربه` : cfg.names && live.i >= 0 ? SH_T[live.combo[live.i]][0] : ""}
+          </div>
+          <div className="flex gap-2" dir="ltr" style={{ minHeight: 14 }}>
+            {!done && live.combo.length > 1 && live.combo.map((k, i) => <span key={i} style={{ width: 14, height: 14, borderRadius: 7, background: i <= live.i ? "#2BE070" : "#E3E1DC" }} />)}
+          </div>
+        </div>
+        <div className="flex gap-3 px-6 pb-6">
+          {done ? (<>
+            <button onClick={() => { stop(); start(); }} style={{ ...big, background: red, color: "#fff" }}>تکرار تمرین</button>
+            <button onClick={stop} style={{ ...big, border: "2px solid #E3E1DC" }}>بازگشت</button>
+          </>) : (<>
+            <button onClick={paused ? resume : pause} style={{ ...big, background: red, color: "#fff" }}>{paused ? "ادامه" : "❚❚ توقف"}</button>
+            {paused && <button onClick={stop} style={{ ...big, border: "2px solid #E3E1DC" }}>خروج</button>}
+          </>)}
+        </div>
+      </div>
+    );
+  }
+  const card = { background: "#17161A", border: "1px solid #3a3840", borderRadius: 14, padding: 12 };
+  const small = { ...F, borderRadius: 8, padding: "6px 12px", fontSize: 12, fontWeight: 800, background: "#F3EEE6", color: "#0B0B0D" };
+  const chip = (active) => ({ ...F, flex: 1, borderRadius: 12, padding: "9px 2px", fontWeight: 900, fontSize: 13, color: "#fff", background: active ? red : "#17161A", border: "1px solid #3a3840" });
+  return (
+    <div className="flex-1 overflow-y-auto px-5 pt-3 pb-8 flex flex-col gap-3 [&>*]:shrink-0" dir={APP_DIR} style={{ ...F, color: "#F3EEE6" }}>
+      {gate.node}
+      <div className="flex items-center justify-between">
+        <button onClick={onBack} style={small}>{tr("› بازگشت")}</button>
+        <h1 className="text-lg font-black">{tr("تقویت شوک ضربات")}</h1>
+      </div>
+      <div className="flex justify-center"><ShockBoard on={null} hooks={cfg.hooks} /></div>
+      <div className="text-sm leading-7" style={{ ...card, border: "1px solid " + red }}>
+        <b style={{ color: "#F5C84B" }}>اجرای درست شوک:</b> در گارد بایست و دست‌ها را باز و شل نگه دار. با روشن شدن دایره، دستِ همان طرف را سریع جلو ببر، انگار می‌خواهی طنابی را بقاپی، و در لحظه‌ی آخر مشت را محکم ببند. همین سفت شدنِ ناگهانی شوک را می‌سازد.
+        <div className="mt-1" style={{ color: "#CFC9BF" }}>از پا و لگن نیرو بگیر، آرنج را تا آخر قفل نکن، دست دیگر کنار صورت بماند و قبل از شروع گرم کن.</div>
+      </div>
+      <div className="flex gap-2">{SH_MODES.map((m, i) => <button key={m.name} onClick={() => update({ mode: i })} style={chip(cfg.mode === i)}>{m.name}<div style={{ fontSize: 10 }}>{m.sub}</div></button>)}</div>
+      <div className="text-sm leading-7" style={card}>{M.text}</div>
+      {cfg.mode === 2 && <div className="flex gap-2">{["متوسط (۴ تا ۵)", "حرفه‌ای (۶ تا ۸)"].map((n, i) => <button key={n} onClick={() => update({ level: i })} style={chip(cfg.level === i)}>{n}</button>)}</div>}
+      <TimerStepper label="مدت تمرین" value={cfg.min} min={1} max={5} step={1} format={(v) => `${v} دقیقه`} onChange={(v) => update({ min: v })} />
+      <TimerStepper label="فاصله‌ی ضربات (ثانیه)" value={Math.round(gap * 10)} min={M.lo * 10} max={M.hi * 10} step={1} format={(v) => (v / 10).toFixed(1)} onChange={(v) => setAt("gaps", v / 10)} />
+      {cfg.mode > 0 && <TimerStepper label="مکث بین ترکیب‌ها (ثانیه)" value={rest} min={2} max={10} step={1} format={(v) => `${v}`} onChange={(v) => setAt("rests", v)} />}
+      <TimerToggle label="صدای بوق" on={cfg.sound} onClick={() => update({ sound: !cfg.sound })} />
+      <TimerToggle label="نمایش اسم ضربه" on={cfg.names} onClick={() => update({ names: !cfg.names })} />
+      <TimerToggle label="دایره‌های هوک (دو گوشه‌ی بالا)" on={cfg.hooks} onClick={() => update({ hooks: !cfg.hooks })} />
+      <button onClick={start} className="w-full py-4 text-lg" style={{ ...F, background: red, color: "#fff", borderRadius: 16, fontWeight: 900 }}>{!isAdmin && !isPaid ? "🔒 خرید اشتراک" : "▶ شروع تمرین"}</button>
+      {isAdmin && (
+        <div style={{ ...card, border: "1px dashed #F3EEE6" }} className="flex flex-col gap-2 text-xs font-bold">
+          <div>صدای بوق (ادمین): {beepUrl ? "فایل شما" : "بوق پیش‌فرض"}</div>
+          <div className="flex gap-2">
+            <button style={small} onClick={() => upload(DR_AUDIO_MAX_BYTES, async (f) => setBeepUrl(await apiUploadDrillAudio("BEEP", f, authToken)))}>بارگذاری بوق</button>
+            {beepUrl && <button style={small} onClick={() => act(async () => { await apiDeleteDrillAudio("BEEP", authToken); setBeepUrl(null); })}>حذف</button>}
+          </div>
+          <div className="mt-2">آهنگ پس‌زمینه: {music && music.url ? "بارگذاری شده" : "ندارد"}</div>
+          <div className="flex gap-2">
+            <button style={small} onClick={() => { stopPreview(); upload(DR_MUSIC_MAX_BYTES, async (f) => setMusic(await apiUploadDrillMusic(f, authToken, "/shock"))); }}>بارگذاری آهنگ</button>
+            {music && music.url && <button style={small} onClick={preview}>▶ / ■ آزمایشی</button>}
+            {music && music.url && <button style={small} onClick={() => { stopPreview(); act(async () => setMusic(await apiDeleteDrillMusic(authToken, "/shock"))); }}>حذف</button>}
+          </div>
+          {music && music.url && <input type="range" dir="ltr" min={0} max={100} value={Math.round(drClampVol(music.volume) * 100)} onChange={(e) => volume(Number(e.target.value) / 100)} aria-label="بلندی صدای آهنگ" style={{ accentColor: red }} />}
+          <div>{msg}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- برنامه‌ی دویدن (GPS) ----------
+const RUN_KIND = { warm: ["گرم کردن", "#F5A524", 3.8], run: ["بدو", "#12914A", 8.3], fast: ["سریع!", "#D91E2B", 11.5], walk: ["راه برو", "#2F7FE0", 3.5], cool: ["سرد کردن", "#2F7FE0", 3.5] };
+const runSeg = (k, min) => ({ k, s: Math.round(min * 60) });
+const runRep = (n, a, b) => Array.from({ length: n }, () => [a, b]).flat();
+const runWrap = (main) => [runSeg("warm", 5), ...main, runSeg("cool", 5)];
+// lv: ۰ مبتدی، ۱ متوسط، ۲ پیشرفته — min فقط برای تمرین‌های پیوسته
+const RUN_TYPES = {
+  free: { name: "دوی آزاد", tip: "بدون برنامه؛ با ریتم دلخواه بدو.", plan: () => [] },
+  easy: { name: "دوی آرام", tip: "آن‌قدر آرام که بتوانی جمله‌ی کامل بگویی. پایه‌ی استقامت و ریکاوری.", min: [20, 30, 40], plan: (lv, m) => [runSeg("run", m)] },
+  long: { name: "استقامتی طولانی", tip: "ریتم ثابت و آرام؛ هفته‌ای یک بار، هر هفته کمی بیشتر.", min: [30, 45, 60], plan: (lv, m) => [runSeg("run", m)] },
+  tempo: { name: "تمپو", tip: "سختِ کنترل‌شده؛ فقط چند کلمه می‌توانی بگویی.", plan: (lv) => runWrap([runSeg("fast", [10, 18, 25][lv])]) },
+  interval: { name: "اینتروال", tip: "تند و آرام پشت‌سرهم؛ ظرفیت هوازی را بالا می‌برد.", plan: (lv) => runWrap(runRep([6, 8, 10][lv], runSeg("fast", 1), runSeg("walk", [2, 1.5, 1][lv]))) },
+  fartlek: { name: "فارتلک", tip: "تغییر سرعت نامنظم، مثل ریتم غیرقابل‌پیش‌بینی مسابقه.", plan: (lv) => runWrap([1, 0.5, 1.5, 0.75, 1, 2, 0.5, 1, 1.5, 0.5].slice(0, 6 + lv * 2).flatMap((d, i) => [runSeg("fast", d), runSeg("run", [1, 2, 1.5][i % 3])])) },
+  boxing: { name: "رودورک بوکسور", tip: "مثل رینگ: راند ۳ دقیقه‌ی پرفشار، ۱ دقیقه استراحت.", plan: (lv) => runWrap(runRep([4, 6, 9][lv], runSeg("fast", 3), runSeg("walk", 1))) },
+  sprint: { name: "اسپرینت", tip: "انفجاری و با تمام توان. حتماً کامل گرم کن.", plan: (lv) => runWrap(runRep([6, 8, 12][lv], runSeg("fast", 1 / 3), runSeg("walk", [2, 1.67, 1.33][lv]))) },
+  hill: { name: "سربالایی", tip: "روی شیب تند بدو و آرام برگرد پایین. قدرت پا و ضربه.", plan: (lv) => runWrap(runRep([5, 7, 10][lv], runSeg("fast", 0.75), runSeg("walk", 1.5))) },
+};
+const RUN_ICON = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 70 70"><rect width="70" height="70" rx="14" fill="#120a0c" stroke="#D91E2B" stroke-width="3"/><g fill="none" stroke="#F3EEE6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M40 24l-8 15 11 8-4 13M32 39l-8 12H13M38 27l-12 2-5 9M40 27l8 9 10-1"/></g><circle cx="46" cy="14" r="6" fill="#FF4A57"/></svg>');
+const runKey = (id) => "run_history_v1_" + String(id || "guest");
+const runMeters = (a, b) => {
+  const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) * r / 2), y = (b.lat - a.lat) * r;
+  return Math.sqrt(x * x + y * y) * 6371000;
+};
+const runTime = (s) => (s >= 3600 ? Math.floor(s / 3600) + ":" : "") + fmtMMSS(Math.floor(s % 3600));
+const runPace = (sec, m) => { if (m < 50) return "--:--"; const p = sec / (m / 1000); return p > 3599 ? "--:--" : fmtMMSS(Math.round(p)); };
+function RunRoute({ pts }) {
+  if (pts.length < 2) return null;
+  const k = Math.cos(pts[0].lat * Math.PI / 180), xs = pts.map((p) => p.lng * k), ys = pts.map((p) => p.lat);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), sc = 280 / Math.max(Math.max(...xs) - x0, (Math.max(...ys) - y0) * 2.3, 1e-5);
+  const at = (i) => `${10 + (xs[i] - x0) * sc},${130 - (ys[i] - y0) * sc}`;
+  return (
+    <svg viewBox="0 0 300 140" style={{ width: "100%", background: "#F4F2EE", borderRadius: 14 }}>
+      <polyline points={pts.map((_, i) => at(i)).join(" ")} fill="none" stroke="#D91E2B" strokeWidth="3.5" strokeLinejoin="round" strokeLinecap="round" />
+      {[0, pts.length - 1].map((i, n) => <circle key={n} cx={at(i).split(",")[0]} cy={at(i).split(",")[1]} r="5" fill={n ? "#D91E2B" : "#12914A"} />)}
+    </svg>
+  );
+}
+
+function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) {
+  const [cfg, setCfg] = useState({ type: preset?.type || "easy", lv: preset?.lv || 0, mins: {}, weight: 70, gps: true, sound: true });
+  const [hist, setHist] = useState([]);
+  const [live, setLive] = useState(null);
+  const R = useRef(null);
+  const F = { fontFamily: "Vazirmatn, sans-serif" };
+  const locked = !isAdmin && !isPaid;
+  const T = RUN_TYPES[cfg.type];
+  const minutes = cfg.mins[cfg.type] || preset?.min || (T.min && T.min[cfg.lv]) || 0;
+  const plan = T.plan(cfg.lv, minutes);
+  const planSec = plan.reduce((a, x) => a + x.s, 0);
+  const update = (patch) => { const n = { ...cfg, ...patch }; setCfg(n); AppStorage.set("run-cfg", JSON.stringify({ ...n, type: preset ? undefined : n.type })); };
+
+  const release = () => {
+    const r = R.current;
+    if (!r) return;
+    clearInterval(r.timer);
+    if (r.watch != null) navigator.geolocation.clearWatch(r.watch);
+    try { r.ctx && r.ctx.close(); window.Capacitor?.Plugins?.KeepAwake?.allowSleep?.(); r.lock?.release?.(); } catch {}
+    R.current = null;
+  };
+  useEffect(() => {
+    let alive = true;
+    AppStorage.get("run-cfg").then((v) => { try { if (alive && v) { const o = JSON.parse(v); setCfg((c) => ({ ...c, ...o, type: preset?.type || o.type || c.type, lv: preset ? preset.lv : o.lv })); } } catch {} });
+    AppStorage.get(runKey(accountId)).then((v) => { try { if (alive && v) setHist(JSON.parse(v)); } catch {} });
+    window.__runBack = () => !!R.current; // وسط دویدن، دکمه‌ی بازگشت گوشی تمرین رو نمی‌بنده
+    return () => { alive = false; window.__runBack = null; release(); };
+  }, []);
+
+  const tone = (freq, n = 1) => {
+    const r = R.current;
+    if (!r || !cfg.sound) return;
+    for (let i = 0; i < n; i++) {
+      const o = r.ctx.createOscillator(), g = r.ctx.createGain(), t = r.ctx.currentTime + i * 0.25;
+      o.type = "square"; o.frequency.value = freq; g.gain.setValueAtTime(0.6, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      o.connect(g); g.connect(r.ctx.destination); o.start(t); o.stop(t + 0.2);
+    }
+    try { navigator.vibrate?.(n * 200); } catch {}
+  };
+  const segAt = (sec) => { let t = 0; for (let i = 0; i < plan.length; i++) { t += plan[i].s; if (sec < t) return { i, left: t - sec }; } return { i: plan.length, left: 0 }; };
+  const view = (extra) => {
+    const r = R.current;
+    setLive((x) => ({ ...x, sec: r.ms / 1000, m: r.m, kcal: r.kcal, pts: r.pts, gps: r.gpsState, ...extra }));
+  };
+  const onPos = ({ coords, timestamp }) => {
+    const r = R.current;
+    if (!r) return;
+    r.gpsState = coords.accuracy <= 30 ? "ok" : "weak";
+    if (r.paused || coords.accuracy > 30) return;
+    const p = { lat: coords.latitude, lng: coords.longitude, t: timestamp };
+    if (!r.last) { r.last = p; r.pts = [...r.pts, p]; return; }
+    const d = runMeters(r.last, p), dt = (p.t - r.last.t) / 1000;
+    if (d < Math.max(4, coords.accuracy * 0.35)) return; // لرزش GPS
+    if (dt > 0 && d / dt > 11) { r.last = p; return; } // پرش غیرواقعی
+    r.m += d; r.kcal += (d / 1000) * cfg.weight * (d / dt > 2.2 ? 1.0 : 0.6);
+    r.last = p; r.pts = [...r.pts, p];
+  };
+  const tick = () => {
+    const r = R.current;
+    if (!r) return;
+    const now = Date.now(), dt = now - r.stamp;
+    r.stamp = now;
+    if (r.paused) { view({}); return; }
+    if (r.count > 0) {
+      r.count -= dt / 1000;
+      const c = Math.max(0, Math.ceil(r.count));
+      if (c !== r.ticked && c > 0) { r.ticked = c; tone(900); }
+      if (c === 0) { tone(1400, 2); r.last = null; }
+      view({ count: c }); return;
+    }
+    r.ms += dt;
+    const sec = r.ms / 1000, s = segAt(sec);
+    const kind = plan[s.i]?.k || "run";
+    if (!cfg.gps) r.kcal += (RUN_KIND[kind][2] * 3.5 * cfg.weight / 200) * (dt / 60000);
+    if (plan.length) {
+      if (s.i !== r.seg) { r.seg = s.i; if (s.i >= plan.length) tone(1400, 4); else tone(plan[s.i].k === "fast" ? 1500 : 700, plan[s.i].k === "fast" ? 3 : 2); }
+      const w = Math.ceil(s.left);
+      if (w <= 3 && w > 0 && w !== r.warned) { r.warned = w; tone(900); }
+    }
+    if (Math.floor(r.m / 1000) > r.km) { r.km = Math.floor(r.m / 1000); tone(1100, 2); }
+    view({ count: 0, si: s.i, left: s.left });
+  };
+  const start = () => {
+    if (locked) { onSubscribe && onSubscribe(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AC(); ctx.resume();
+    R.current = { ctx, ms: 0, m: 0, kcal: 0, km: 0, pts: [], last: null, seg: 0, count: 5, stamp: Date.now(), paused: false, gpsState: cfg.gps ? "wait" : "off" };
+    if (cfg.gps) {
+      if (!navigator.geolocation) R.current.gpsState = "denied";
+      else R.current.watch = navigator.geolocation.watchPosition(onPos, (e) => { if (R.current) R.current.gpsState = e.code === 1 ? "denied" : "weak"; }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+    }
+    try { window.Capacitor?.Plugins?.KeepAwake?.keepAwake?.(); navigator.wakeLock?.request("screen").then((l) => { if (R.current) R.current.lock = l; }).catch(() => {}); } catch {}
+    setLive({ sec: 0, m: 0, kcal: 0, pts: [], count: 5, gps: R.current.gpsState, si: 0, left: plan[0]?.s || 0 });
+    R.current.timer = setInterval(tick, 250);
+  };
+  const pause = (v) => { const r = R.current; if (!r) return; r.paused = v; r.stamp = Date.now(); r.last = null; setLive((x) => ({ ...x, paused: v })); };
+  const finish = () => {
+    const r = R.current;
+    const item = { t: Date.now(), type: cfg.type, sec: Math.round(r.ms / 1000), m: Math.round(r.m), kcal: Math.round(r.kcal), tag: preset?.tag };
+    const saved = item.sec >= 60;
+    if (saved) { const next = [item, ...hist].slice(0, 200); setHist(next); AppStorage.set(runKey(accountId), JSON.stringify(next)); }
+    release();
+    setLive((x) => ({ ...x, ...item, done: true, saved }));
+  };
+
+  const card = { background: "#17161A", border: "1px solid #3a3840", borderRadius: 14, padding: 12 };
+  const small = { ...F, borderRadius: 8, padding: "6px 12px", fontSize: 12, fontWeight: 800, background: "#F3EEE6", color: "#0B0B0D" };
+  const chip = (on) => ({ ...F, borderRadius: 12, padding: "10px 4px", fontWeight: 900, fontSize: 12, color: "#fff", background: on ? "#D91E2B" : "#17161A", border: "1px solid #3a3840" });
+  const stat = (label, val) => <div className="flex-1 text-center"><div dir="ltr" style={{ fontSize: 26, fontWeight: 900 }}>{val}</div><div style={{ fontSize: 11, opacity: 0.6 }}>{label}</div></div>;
+
+  if (live) {
+    const seg = plan[live.si], K = seg ? RUN_KIND[seg.k] : null, next = plan[live.si + 1];
+    const big = { flex: 1, borderRadius: 16, padding: "15px 0", fontWeight: 900, fontSize: 16, userSelect: "none" };
+    const GPS = { ok: ["GPS آماده", "#12914A"], wait: ["در حال پیدا کردن GPS…", "#F5A524"], weak: ["GPS ضعیف؛ برو فضای باز", "#F5A524"], denied: ["اجازه‌ی موقعیت داده نشده", "#D91E2B"], off: ["بدون GPS", "#8A8790"] }[live.gps];
+    return (
+      <div dir={APP_DIR} data-testid="run-live" style={{ ...F, position: "fixed", inset: 0, zIndex: 9999, background: live.lockScreen ? "#000" : "#fff", color: live.lockScreen ? "#F3EEE6" : "#0B0B0D", display: "flex", flexDirection: "column", gap: 12, padding: "14px 18px calc(18px + env(safe-area-inset-bottom))", overflowY: "auto" }}>
+        <div className="flex justify-between items-center text-xs font-black"><span style={{ color: GPS[1] }}>● {GPS[0]}</span><span>{T.name}</span></div>
+        {K && !live.done && (
+          <div className="text-center rounded-2xl py-2" style={{ background: K[1], color: "#fff" }}>
+            <div className="text-xl font-black">{K[0]}</div>
+            <div dir="ltr" style={{ fontSize: 44, fontWeight: 900, lineHeight: 1.1 }}>{fmtMMSS(Math.ceil(live.left))}</div>
+            <div className="text-[11px]">{next ? `بعدی: ${RUN_KIND[next.k][0]}` : "بخش آخر"} • {live.si + 1} از {plan.length}</div>
+          </div>
+        )}
+        {!K && plan.length > 0 && !live.done && <div className="text-center font-black" style={{ color: "#12914A" }}>برنامه کامل شد؛ «پایان» را بزن.</div>}
+        {live.done && <div className="text-center text-xl font-black">{live.saved ? "تمرین ذخیره شد ✓" : "کمتر از ۱ دقیقه بود؛ ذخیره نشد"}</div>}
+        <div className="text-center">
+          <div dir="ltr" style={{ fontSize: live.lockScreen ? 110 : 84, fontWeight: 900, lineHeight: 1.05 }}>{(live.m / 1000).toFixed(2)}</div>
+          <div className="text-sm font-black" style={{ color: "#D91E2B" }}>کیلومتر</div>
+        </div>
+        <div className="flex">{stat("زمان", runTime(live.sec))}{stat("دقیقه/کیلومتر", runPace(live.sec, live.m))}{stat("کالری", Math.round(live.kcal))}</div>
+        {!live.lockScreen && <RunRoute pts={live.pts} />}
+        <div className="flex-1" />
+        {live.done ? (
+          <button onClick={() => setLive(null)} style={{ ...big, flex: "none", background: "#D91E2B", color: "#fff" }}>بازگشت</button>
+        ) : live.lockScreen ? (
+          <button onDoubleClick={() => setLive((x) => ({ ...x, lockScreen: false }))} style={{ ...big, flex: "none", border: "2px solid #444" }}>🔒 دو بار بزن تا باز شود</button>
+        ) : (
+          <>
+            <button onClick={() => setLive((x) => ({ ...x, lockScreen: true }))} style={{ ...big, flex: "none", border: "2px solid #E3E1DC" }}>🔒 قفل صفحه (برای جیب و بازوبند)</button>
+            <div className="flex gap-3">
+              <button onClick={() => pause(!live.paused)} style={{ ...big, background: "#D91E2B", color: "#fff" }}>{live.paused ? "ادامه" : "❚❚ توقف"}</button>
+              {live.paused && <button onClick={finish} style={{ ...big, background: "#0B0B0D", color: "#fff" }}>■ پایان و ذخیره</button>}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+  const week = hist.filter((h) => Date.now() - h.t < 7 * 864e5);
+  const sum = (a, k) => a.reduce((x, h) => x + h[k], 0);
+  const paced = hist.filter((h) => h.m >= 1000);
+  return (
+    <div className="flex-1 overflow-y-auto px-5 pt-3 pb-8 flex flex-col gap-3 [&>*]:shrink-0" dir={APP_DIR} style={{ ...F, color: "#F3EEE6" }}>
+      <div className="flex items-center justify-between"><button onClick={onBack} style={small}>{tr("› بازگشت")}</button><h1 className="text-lg font-black">{tr("دویدن")}</h1></div>
+      {locked && <div style={{ ...card, border: "1px solid #F5C84B", color: "#F5C84B" }} className="text-sm font-bold">🔒 این بخش مخصوص کاربران دارای اشتراک است.</div>}
+      <div style={card} className="flex">{stat("کیلومتر این هفته", (sum(week, "m") / 1000).toFixed(1))}{stat("دقیقه", Math.round(sum(week, "sec") / 60))}{stat("کالری", sum(week, "kcal"))}</div>
+      <div className="grid grid-cols-3 gap-2">{Object.entries(RUN_TYPES).map(([k, x]) => <button key={k} data-testid={"run-" + k} onClick={() => update({ type: k })} style={chip(cfg.type === k)}>{x.name}</button>)}</div>
+      <div style={card} className="text-sm leading-7">{T.tip}{planSec > 0 && <div style={{ color: "#F5C84B" }}>مدت کل: {Math.round(planSec / 60)} دقیقه{plan.length > 1 ? ` • ${plan.length} بخش` : ""}</div>}</div>
+      {cfg.type !== "free" && <div className="grid grid-cols-3 gap-2">{["مبتدی", "متوسط", "پیشرفته"].map((n, i) => <button key={n} onClick={() => update({ lv: i, mins: {} })} style={chip(cfg.lv === i)}>{n}</button>)}</div>}
+      {T.min && <TimerStepper label="مدت دویدن (دقیقه)" value={minutes} min={10} max={120} step={5} onChange={(v) => update({ mins: { ...cfg.mins, [cfg.type]: v } })} />}
+      <TimerStepper label="وزن تو (کیلو)" value={cfg.weight} min={35} max={160} step={1} onChange={(v) => update({ weight: v })} />
+      <TimerToggle label="GPS (روی تردمیل خاموش کن)" on={cfg.gps} onClick={() => update({ gps: !cfg.gps })} />
+      <TimerToggle label="بوق و لرزش" on={cfg.sound} onClick={() => update({ sound: !cfg.sound })} />
+      <button onClick={start} className="w-full py-4 text-lg" style={{ ...F, background: "#D91E2B", color: "#fff", borderRadius: 16, fontWeight: 900 }}>{locked ? "🔒 خرید اشتراک" : "▶ شروع دویدن"}</button>
+      <div className="text-[11px] leading-5" style={{ color: "#CFC9BF" }}>هنگام دویدن برنامه را باز و صفحه را روشن نگه دار (از «قفل صفحه» استفاده کن). اگر درد قفسه‌ی سینه، سرگیجه یا تنگی نفس غیرعادی داشتی، بایست.</div>
+      {!locked && hist.length > 0 && (
+        <div style={card} className="text-xs leading-6">
+          {paced.length > 0 && <div className="font-black mb-1" style={{ color: "#F5C84B" }}>رکورد: {(Math.max(...paced.map((h) => h.m)) / 1000).toFixed(2)} کیلومتر • بهترین سرعت {paced.map((h) => runPace(h.sec, h.m)).sort()[0]}</div>}
+          {hist.slice(0, 8).map((h) => <div key={h.t} className="flex justify-between gap-2" style={{ borderTop: "1px solid #2c2a31" }}><span>{new Date(h.t).toLocaleDateString("fa-IR")} {RUN_TYPES[h.type]?.name}</span><span dir="ltr">{(h.m / 1000).toFixed(2)}km · {runTime(h.sec)}</span></div>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// دویدنِ پیشنهادی هر روزِ تمرین در مسیر ۱۰۰ روزه (اختیاری؛ سبز شدن روز به آن وابسته نیست)
+function jrRunFor(day, cfg) {
+  const type = ["interval", "easy", "boxing", "easy", "tempo", "long", "fartlek"][day.wd];
+  const lv = Number(cfg.level) || 0;
+  const base = RUN_TYPES[type].min;
+  const min = base ? Math.round((base[lv] * (day.deload ? 0.6 : 0.7 + Math.min(day.w, 15) * 0.03)) / 5) * 5 : 0;
+  return { type, lv, min, tag: "d" + day.n };
+}
+
+function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, accountId, onSubscribe }) {
   // فقط بخش اول (گارد و فاصله) رایگانه؛ بقیه برای دیدن باز هستن ولی شروع تمرین‌شون به اشتراک وصله
   const lockedSec = (id) => id !== "guard" && !isAdmin && !isPaid;
   const [view, setView] = useState("menu"); // menu | cond | hub | guard | punch | move | mix
@@ -5775,7 +6266,8 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, onSubscribe })
       if (runRef.current) { runRef.current.audio.close(); setRun(null); return true; }
       if (viewRef.current === "cond") { if (!(window.__condBack && window.__condBack())) setView("menu"); return true; }
       if (viewRef.current === "hub") { setView("menu"); return true; }
-      if (viewRef.current === "rhythm") { if (!(window.__rhyBack && window.__rhyBack())) setView("menu"); return true; }
+      if (viewRef.current === "run") { if (!(window.__runBack && window.__runBack())) setView("menu"); return true; }
+      if (viewRef.current === "rhythm" || viewRef.current === "shock") { if (!(window.__rhyBack && window.__rhyBack())) setView("menu"); return true; }
       if (viewRef.current !== "menu") { setView("hub"); return true; }
       return false;
     };
@@ -5832,12 +6324,20 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, onSubscribe })
           { key: "cond", ice: true, locked: !condOpen, label: tr("کاندیشنینگ بوکس"), img: "assets/prog-boxing.webp", onClick: () => (condOpen ? setView("cond") : onSubscribe && onSubscribe()) },
           { key: "callout", ice: true, label: tr("کال‌اوت بوکس"), img: "assets/sc-drills.webp?v=37", onClick: () => setView("hub") },
           { key: "rhythm", ice: true, label: tr("شدو ریتمیک"), img: "assets/sc-rhythm.webp?v=43", onClick: () => setView("rhythm") },
+          { key: "shock", ice: true, label: tr("تقویت شوک ضربات"), img: "assets/sc-shock.webp?v=46", onClick: () => setView("shock") },
+          { key: "run", ice: true, locked: !isAdmin && !isPaid, label: tr("دویدن"), img: RUN_ICON, onClick: () => setView("run") },
         ]} />
       </div>
     );
   }
   if (view === "rhythm") {
     return <RhythmScreen isAdmin={isAdmin} authToken={authToken} isPaid={isPaid} onSubscribe={onSubscribe} onBack={() => setView("menu")} />;
+  }
+  if (view === "run") {
+    return <RunScreen isAdmin={isAdmin} isPaid={isPaid} accountId={accountId} onSubscribe={onSubscribe} onBack={() => setView("menu")} />;
+  }
+  if (view === "shock") {
+    return <ShockScreen isAdmin={isAdmin} authToken={authToken} isPaid={isPaid} onSubscribe={onSubscribe} onBack={() => setView("menu")} />;
   }
   if (view === "cond") {
     return <ProgramsScreen solo initialCat="boxing" isAdmin={isAdmin} authToken={authToken} plan={plan} onSubscribe={onSubscribe} onBack={() => setView("menu")} />;
@@ -5931,34 +6431,12 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, onSubscribe })
             {/* سرعت پخش پشت‌سرهم کدها داخل ترکیب (برای هر سطح جداگانه ذخیره می‌شه) */}
             {lvCfg.n > 1 && (
               <div className="rounded-xl px-3 py-2.5 mt-2" style={{ background: "#17161A", border: "1px solid #2c2a31" }}>
-                <div className="flex items-center justify-between gap-2">
-                  <span style={{ ...F, color: "#F3EEE6" }} className="text-sm font-black">{tr("سرعت پخش پشت‌سرهم کدها")}</span>
+                <TimerStepper label={tr("فاصله‌ی بین کدها")} value={Math.round(curGap * 10)} min={Math.round(DR_GAP_MIN * 10)} max={Math.round(DR_GAP_MAX * 10)} step={1} format={(v) => (v / 10).toFixed(1)} onChange={(v) => setGap(drClampGap(v / 10))} />
+                <div className="flex items-center justify-between gap-2 mt-2">
+                  <span style={{ ...F, color: "#8A8790" }} className="text-[11px] leading-5">{tr("عدد بر حسب ثانیه است؛ − یعنی تندتر.")}</span>
                   {gapCustom && (
-                    <button
-                      onClick={() => setGap(null)}
-                      style={{ ...F, background: "#26242A", color: "#CFC9BF", border: "1px solid #3a3840", borderRadius: 8, padding: "3px 10px", fontSize: 11, fontWeight: 800 }}
-                    >{tr("پیش‌فرض")}</button>
+                    <button onClick={() => setGap(null)} style={{ ...F, background: "#26242A", color: "#CFC9BF", border: "1px solid #3a3840", borderRadius: 8, padding: "3px 10px", fontSize: 11, fontWeight: 800 }}>{tr("پیش‌فرض")}</button>
                   )}
-                </div>
-                <div className="flex items-center gap-3 mt-3" dir="ltr">
-                  <span style={{ ...F, color: "#8A8790" }} className="text-[11px] font-bold shrink-0">{tr("کند")}</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={Math.round((DR_GAP_MAX - DR_GAP_MIN) * 10)}
-                    step={1}
-                    value={Math.round((DR_GAP_MAX - curGap) * 10)}
-                    onChange={(e) => setGap(drClampGap(DR_GAP_MAX - Number(e.target.value) / 10))}
-                    aria-label={tr("سرعت پخش پشت‌سرهم کدها")}
-                    style={{ flex: 1, accentColor: sec.color, height: 28 }}
-                  />
-                  <span style={{ ...F, color: "#8A8790" }} className="text-[11px] font-bold shrink-0">{tr("تند")}</span>
-                </div>
-                <div style={{ ...F, color: sec.color }} className="text-center text-sm font-black mt-1">
-                  {tr("هر {s} ثانیه یک کد", { s: curGap.toFixed(1) })}
-                </div>
-                <div style={{ ...F, color: "#8A8790" }} className="text-[11px] leading-5 mt-1">
-                  {tr("هر چه عدد کمتر باشد، کدها سریع‌تر پشت‌سرهم می‌آیند. اگر صدای یک کد از این فاصله بلندتر باشد، کد بعدی بعد از تمام شدن آن پخش می‌شود.")}
                 </div>
               </div>
             )}
@@ -9185,6 +9663,9 @@ function JourneyScreen({ onBack, authToken, isGuest, isAdmin, plan, accountId, o
   const isPaid = Boolean(isAdmin) || plan === "silver" || plan === "gold";
   const [cfg, setCfg] = useState(JR_DEFAULT);
   const [done, setDone] = useState({});
+  const [runPreset, setRunPreset] = useState(null);
+  const [runTags, setRunTags] = useState([]);
+  useEffect(() => { AppStorage.get(runKey(accountId)).then((v) => { try { if (v) setRunTags(JSON.parse(v).map((h) => h.tag)); } catch {} }); }, [accountId, runPreset]);
   const [res, setRes] = useState({});
   const [blk, setBlk] = useState({});
   const [ready, setReady] = useState(false);
@@ -9257,6 +9738,8 @@ function JourneyScreen({ onBack, authToken, isGuest, isAdmin, plan, accountId, o
     return <ProgramPlayer title={prog.name} steps={pgBuildSteps(prog)} onExit={exit} exVideos={exVideos} onComplete={onComplete} />;
   }
 
+  if (runPreset) return <RunScreen preset={runPreset} isAdmin={isAdmin} isPaid={plan === "silver" || plan === "gold"} accountId={accountId} onSubscribe={onSubscribe} onBack={() => setRunPreset(null)} />;
+
   if (sel) {
     const isGold = sel.kind === "gold";
     const day = dayOf(sel);
@@ -9293,6 +9776,18 @@ function JourneyScreen({ onBack, authToken, isGuest, isAdmin, plan, accountId, o
             );
           })}
         </div>
+        {!isGold && day.type === "train" && (() => {
+          const rp = jrRunFor(day, cfg);
+          const ran = runTags.includes(rp.tag);
+          const paid = isAdmin || plan === "silver" || plan === "gold";
+          return (
+            <div className="rounded-xl p-3 mb-4" data-testid="jr-run" style={{ background: "#17161A", border: `1px solid ${ran ? "#3DE08A" : "#D91E2B"}` }}>
+              <div style={{ ...JR_FONT, color: "#F3EEE6" }} className="text-sm font-black">{`🏃 دویدن امروز (اختیاری): ${RUN_TYPES[rp.type].name}${rp.min ? ` ${jrFa(rp.min)} دقیقه` : ""}`}{ran ? " ✓" : ""}</div>
+              <div style={{ ...JR_FONT, color: "#CFC9BF" }} className="text-[11px] leading-5 my-1.5">{RUN_TYPES[rp.type].tip}</div>
+              <button onClick={() => (paid ? setRunPreset(rp) : onSubscribe && onSubscribe())} className="w-full rounded-lg py-2 text-xs font-bold" style={{ ...JR_FONT, background: "#D91E2B", color: "#fff" }}>{paid ? "باز کردن دویدن" : "🔒 خرید اشتراک"}</button>
+            </div>
+          );
+        })()}
         {isGold && (
           <div className="rounded-xl p-3 mb-4" style={{ background: "#17161A", border: "1px solid #E8B33D66" }}>
             <div style={{ ...JR_FONT, color: "#E8B33D" }} className="text-xs font-black mb-2">نتایج تست‌هات (اختیاری)</div>
@@ -10494,7 +10989,7 @@ function HmShortcuts({ items }) {
           <img src={it.img} alt="" draggable={false} style={{ width: 70, height: 70, flexShrink: 0, objectFit: "contain", filter: "drop-shadow(0 3px 6px rgba(0,0,0,0.55))" }} />
           <span
             style={{ fontFamily: "Vazirmatn, sans-serif", background: "linear-gradient(180deg, #FFFFFF 0%, #DDE3EA 38%, #8A94A0 62%, #F4F7FA 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent", filter: "drop-shadow(0 1px 4px rgba(0,0,0,0.7))", textAlign: "start" }}
-            className="flex-1 text-[17px] font-black leading-7"
+            className={"flex-1 font-black leading-8 " + (it.ice ? "text-[21px]" : "text-[17px]")}
           >
             {it.label}
           </span>
@@ -13962,6 +14457,7 @@ function App() {
         setCoachChapter(null);
         return;
       }
+      if (curStep === "journey" && window.__runBack && window.__runBack()) return;
       if (curStep === "drills" && typeof window.__drillsBack === "function" && window.__drillsBack()) return;
       const dest = getHardwareBackDestination(curStep, curLesson, curIsAdmin, curSupportId);
       if (dest.type === "step") {
@@ -15094,7 +15590,7 @@ function App() {
             <TimerScreen onBack={() => { setStep("home"); setMenuOpen(true); }} />
           )}
           {step === "drills" && (
-            <DrillsScreen isAdmin={Boolean(authUser?.isAdmin)} isPaid={authUser?.plan === "silver" || authUser?.plan === "gold"} plan={authUser?.plan || "none"} onSubscribe={() => setStep("subscription")} authToken={authToken} onBack={() => { setStep("home"); setMenuOpen(true); }} />
+            <DrillsScreen isAdmin={Boolean(authUser?.isAdmin)} isPaid={authUser?.plan === "silver" || authUser?.plan === "gold"} plan={authUser?.plan || "none"} accountId={authUser?.identifier} onSubscribe={() => setStep("subscription")} authToken={authToken} onBack={() => { setStep("home"); setMenuOpen(true); }} />
           )}
           {step === "info-gear" && (
             <InfoScreen
