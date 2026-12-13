@@ -1845,11 +1845,7 @@ function SplashScreen({ onStart, loading }) {
           />
         </div>
 
-        <h1
-          style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", lineHeight: 1.5 }}
-          className="text-3xl font-black mb-3"
-        >
-          {tr("آموزش بوکس حرفه‌ای NASERI")}</h1>
+        <img src="assets/naseri-logo-text.webp" alt="Naseri Boxing Academy" draggable={false} className="mb-3" style={{ width: "100%", maxWidth: 300, height: "auto" }} />
         <p dir="ltr" style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", opacity: 0.7, fontSize: "11px", letterSpacing: "0.08em" }}>1405/07/01</p>
       </div>
 
@@ -4498,8 +4494,8 @@ async function apiUploadDrillMusic(file, token, slot = "") {
   if (!res.ok || !data.ok) throw new Error(data.error || tr("آپلود فایل صوتی با خطا مواجه شد"));
   return drParseMusic(data.music);
 }
-async function apiSetDrillMusicVolume(volume, token) {
-  const res = await apiFetch(`${API_BASE_URL}/drill-music/volume`, {
+async function apiSetDrillMusicVolume(volume, token, slot = "") {
+  const res = await apiFetch(`${API_BASE_URL}/drill-music${slot}/volume`, {
     method: "PUT",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({ volume }),
@@ -5242,6 +5238,15 @@ function rhLead(buf) { // سکوت اول فایل رو رد کن تا ریتم 
   return i < d.length ? i / buf.sampleRate : 0;
 }
 
+function rhTick(ctx) {
+  const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
+  o.frequency.value = 1000;
+  g.gain.setValueAtTime(0.5, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+  o.connect(g); g.connect(ctx.destination);
+  o.start(t); o.stop(t + 0.1);
+}
+
 function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
   const [cfg, setCfg] = useState({ lv: 0, min: 2, gaps: RH_LEVELS.map((l) => l.gap), rests: RH_LEVELS.map((l) => l.rest) });
   const [url, setUrl] = useState(null);
@@ -5249,6 +5254,10 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
   const [live, setLive] = useState(null); // { phase, combo, hit, left, restLeft }
   const [music, setMusic] = useState(null);
   const [paused, setPaused] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const prevRef = useRef(null);
+  const volTimer = useRef(null);
+  const stopPreview = () => { if (prevRef.current) { prevRef.current.close(); prevRef.current = null; } setPreview(false); };
   const gate = useTrainGate();
   const R = useRef({ ctx: null, buf: null, lead: 0, timer: null, srcs: [] });
   const F = { fontFamily: "Vazirmatn, sans-serif" };
@@ -5274,7 +5283,7 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
     apiFetchDrillMusic("/rhythm").then((m) => { if (alive && m) setMusic(m); });
     const vis = () => { if (document.visibilityState === "hidden") pause(); };
     document.addEventListener("visibilitychange", vis);
-    return () => { alive = false; document.removeEventListener("visibilitychange", vis); stop(); };
+    return () => { alive = false; document.removeEventListener("visibilitychange", vis); stopPreview(); clearTimeout(volTimer.current); stop(); };
   }, []);
   useEffect(() => {
     window.__rhyBack = () => { if (R.current.ctx) { stop(); return true; } return false; };
@@ -5306,9 +5315,13 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
   const loop = () => {
     const r = R.current;
     const total = cfg.min * 60;
-    let start = r.ctx.currentTime + 5, combo = null, times = [], until = start, phase = "prep";
+    let start = r.ctx.currentTime + 5, combo = null, times = [], until = start, phase = "prep", ticked = 0;
     r.timer = setInterval(() => {
       const now = r.ctx.currentTime;
+      if (phase === "prep" && now < until && r.ctx.state === "running") {
+        const n = Math.ceil(until - now);
+        if (n !== ticked) { ticked = n; rhTick(r.ctx); }
+      }
       if (now >= until) {
         if (phase !== "play") {
           if (now - start >= total) { phase = "done"; clearInterval(r.timer); r.mp && r.mp.fade && r.mp.fade(1500); setLive((x) => ({ ...x, phase, left: 0 })); return; }
@@ -5329,6 +5342,7 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
     const AC = window.AudioContext || window.webkitAudioContext;
     const ctx = new AC(); // باید داخل لمس کاربر ساخته بشه
     ctx.resume();
+    stopPreview();
     const mp = music && music.url ? makeDrillMusic(music, () => ctx) : null;
     if (mp) mp.prime(); // اجازه‌ی پخش آهنگ هم باید داخل لمس گرفته بشه
     const abort = () => { mp && mp.close(); ctx.close(); };
@@ -5351,7 +5365,27 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
       loop();
     }, abort);
   };
+  const togglePreview = async () => {
+    if (prevRef.current) { stopPreview(); return; }
+    const mp = makeDrillMusic(music, drPreviewCtx);
+    prevRef.current = mp;
+    setPreview(true);
+    mp.prime(); mp.start();
+    const ok = await mp.load();
+    if (prevRef.current === mp && !ok) { stopPreview(); setMsg("آهنگ پخش نشد"); }
+  };
+  const changeVolume = (v) => {
+    const nv = drClampVol(v);
+    setMusic((m) => ({ ...m, volume: nv }));
+    if (prevRef.current) prevRef.current.setVolume(nv);
+    clearTimeout(volTimer.current);
+    volTimer.current = setTimeout(async () => {
+      try { await apiSetDrillMusicVolume(nv, authToken, "/rhythm"); setMsg("بلندی صدا ذخیره شد ✓"); }
+      catch (e) { setMsg(e.message || "خطا"); }
+    }, 600);
+  };
   const pickMusic = () => {
+    stopPreview();
     const input = document.createElement("input");
     input.type = "file"; input.accept = "audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus";
     input.onchange = async () => {
@@ -5365,6 +5399,7 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
     input.click();
   };
   const removeMusic = async () => {
+    stopPreview();
     try { setMusic(await apiDeleteDrillMusic(authToken, "/rhythm")); setMsg("آهنگ حذف شد"); }
     catch (e) { setMsg(e.message || "خطا"); }
   };
@@ -5472,6 +5507,16 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
           <div className="flex gap-2"><button onClick={pick} style={small}>{url ? "جایگزینی" : "بارگذاری صدا"}</button>{url && <button onClick={remove} style={small}>حذف</button>}</div>
           <div className="text-xs font-black mt-4 mb-2">آهنگ پس‌زمینه: {music && music.url ? "فایل بارگذاری شده" : "ندارد"}</div>
           <div className="flex gap-2"><button onClick={pickMusic} style={small}>{music && music.url ? "جایگزینی آهنگ" : "بارگذاری آهنگ"}</button>{music && music.url && <button onClick={removeMusic} style={small}>حذف</button>}</div>
+          {music && music.url && (
+            <>
+              <button onClick={togglePreview} style={{ ...small, marginTop: 8 }}>{preview ? "■ توقف" : "▶ پخش آزمایشی"}</button>
+              <div className="flex items-center gap-3 mt-2" dir="ltr">
+                <span>🔈</span>
+                <input type="range" min={0} max={100} step={1} value={Math.round(drClampVol(music.volume) * 100)} onChange={(e) => changeVolume(Number(e.target.value) / 100)} aria-label="بلندی صدای آهنگ" style={{ flex: 1, accentColor: "#D91E2B", height: 28 }} />
+                <span className="text-xs font-black" style={{ minWidth: 40 }}>{Math.round(drClampVol(music.volume) * 100)}٪</span>
+              </div>
+            </>
+          )}
           <div className="text-[11px] mt-2">صدای کف باید فقط یک کف کوتاه باشه. {msg}</div>
         </div>
       )}
