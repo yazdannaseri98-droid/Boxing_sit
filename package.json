@@ -15,7 +15,8 @@
     "@capacitor/share": "^6.0.2",
     "@capacitor-community/privacy-screen": "6.0.0",
     "@capacitor-community/keep-awake": "5.0.1",
-    "@capacitor-community/background-geolocation": "1.2.26"
+    "@capacitor-community/background-geolocation": "1.2.26",
+    "capacitor-native-settings": "6.0.2"
   },
   "devDependencies": {
     "@capacitor/cli": "^6.1.2",
