@@ -1428,8 +1428,23 @@ async function netReadyForTraining() {
   const ok = await pingServer(TRAIN_PING_MS);
   return ok && computeConnectivityState() === "ok";
 }
+const BACK_STACK = [];
+function useBackStep(active, fn) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    if (!active) return;
+    const h = () => ref.current();
+    BACK_STACK.push(h);
+    return () => {
+      const i = BACK_STACK.indexOf(h);
+      if (i >= 0) BACK_STACK.splice(i, 1);
+    };
+  }, [active]);
+}
 function useTrainGate() {
   const [status, setStatus] = useState("");
+  useBackStep(status !== "", () => setStatus(""));
   const busyRef = useRef(false);
   const aliveRef = useRef(true);
   useEffect(() => {
@@ -1785,6 +1800,7 @@ function PasswordAuthFlow({ deviceId, onSuccess, onUseLegacy, onGuest, initialPh
   const [error, setError] = useState("");
   const [errorCode, setErrorCode] = useState(null);
   const [conflict, setConflict] = useState(false);
+  useBackStep(mode !== "login", () => stage === "phone" ? goMode("login") : setStage(stage === "password" ? "code" : "phone"));
   const [resendLeft, setResendLeft] = useState(0);
   const normalizedPhone = normalizeIranPhone(toLatinDigits(phone));
   const phoneValid = isValidIranPhone(normalizedPhone);
@@ -2304,6 +2320,8 @@ function ProfileScreen({ sessionsCount, badgeUnlocked, progressPercent, practice
   const reminderEnabled = Boolean(reminder == null ? void 0 : reminder.enabled);
   const reminderDayWord = nextReminderDate(reminderTime).getDate() === (/* @__PURE__ */ new Date()).getDate() ? tr("\u0627\u0645\u0631\u0648\u0632") : tr("\u0641\u0631\u062F\u0627");
   const [showTimePicker, setShowTimePicker] = useState(false);
+  useBackStep(isEditingName, () => setIsEditingName(false));
+  useBackStep(showTimePicker, () => setShowTimePicker(false));
   const [timeDraft, setTimeDraft] = useState(reminderTime);
   const handleSetReminder = async () => {
     const status = await (onSetReminder == null ? void 0 : onSetReminder(timeDraft));
@@ -2999,6 +3017,7 @@ function TimerScreen({ onBack }) {
   const [cfg, setCfg] = useState(TIMER_DEFAULT);
   const [loaded, setLoaded] = useState(false);
   const [mode, setMode] = useState("idle");
+  useBackStep(mode !== "idle", () => reset());
   const [elapsed, setElapsed] = useState(0);
   const modeRef = useRef("idle");
   const baseRef = useRef(0);
@@ -4585,6 +4604,7 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
   const [url, setUrl] = useState(null);
   const [msg, setMsg] = useState("");
   const [live, setLive] = useState(null);
+  useBackStep(Boolean(live), () => stop());
   const [music, setMusic] = useState(null);
   const [paused, setPaused] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -4978,6 +4998,7 @@ function ShockBoard({ on, hooks }) {
 function ShockScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
   const [cfg, setCfg] = useState({ mode: 0, level: 0, min: 2, sound: true, names: true, hooks: true, gaps: SH_MODES.map((m) => m.gap), rests: SH_MODES.map((m) => m.rest) });
   const [live, setLive] = useState(null);
+  useBackStep(Boolean(live), () => stop());
   const [music, setMusic] = useState(null);
   const [beepUrl, setBeepUrl] = useState(null);
   const [msg, setMsg] = useState("");
@@ -5251,7 +5272,6 @@ const RUN_TYPES = {
   sprint: { name: "\u0627\u0633\u067E\u0631\u06CC\u0646\u062A", tip: "\u0627\u0646\u0641\u062C\u0627\u0631\u06CC \u0648 \u0628\u0627 \u062A\u0645\u0627\u0645 \u062A\u0648\u0627\u0646. \u062D\u062A\u0645\u0627\u064B \u06A9\u0627\u0645\u0644 \u06AF\u0631\u0645 \u06A9\u0646.", plan: (lv) => runWrap(runRep([6, 8, 12][lv], runSeg("fast", 1 / 3), runSeg("walk", [2, 1.67, 1.33][lv]))) },
   hill: { name: "\u0633\u0631\u0628\u0627\u0644\u0627\u06CC\u06CC", tip: "\u0631\u0648\u06CC \u0634\u06CC\u0628 \u062A\u0646\u062F \u0628\u062F\u0648 \u0648 \u0622\u0631\u0627\u0645 \u0628\u0631\u06AF\u0631\u062F \u067E\u0627\u06CC\u06CC\u0646. \u0642\u062F\u0631\u062A \u067E\u0627 \u0648 \u0636\u0631\u0628\u0647.", plan: (lv) => runWrap(runRep([5, 7, 10][lv], runSeg("fast", 0.75), runSeg("walk", 1.5))) }
 };
-const RUN_ICON = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 70 70"><rect width="70" height="70" rx="14" fill="#120a0c" stroke="#D91E2B" stroke-width="3"/><g fill="none" stroke="#F3EEE6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M40 24l-8 15 11 8-4 13M32 39l-8 12H13M38 27l-12 2-5 9M40 27l8 9 10-1"/></g><circle cx="46" cy="14" r="6" fill="#FF4A57"/></svg>');
 const runKey = (id) => "run_history_v1_" + String(id || "guest");
 const runMeters = (a, b) => {
   const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) * r / 2), y = (b.lat - a.lat) * r;
@@ -5270,10 +5290,69 @@ function RunRoute({ pts }) {
   const at = (i) => `${10 + (xs[i] - x0) * sc},${130 - (ys[i] - y0) * sc}`;
   return /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 300 140", style: { width: "100%", background: "#F4F2EE", borderRadius: 14 } }, /* @__PURE__ */ React.createElement("polyline", { points: pts.map((_, i) => at(i)).join(" "), fill: "none", stroke: "#D91E2B", strokeWidth: "3.5", strokeLinejoin: "round", strokeLinecap: "round" }), [0, pts.length - 1].map((i, n) => /* @__PURE__ */ React.createElement("circle", { key: n, cx: at(i).split(",")[0], cy: at(i).split(",")[1], r: "5", fill: n ? "#D91E2B" : "#12914A" })));
 }
-function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) {
-  const [cfg, setCfg] = useState({ type: (preset == null ? void 0 : preset.type) || "easy", lv: (preset == null ? void 0 : preset.lv) || 0, mins: {}, weight: 70, gps: true, sound: true });
+const runNative = () => {
+  var _a2, _b2;
+  return ((_b2 = (_a2 = window.Capacitor) == null ? void 0 : _a2.isNativePlatform) == null ? void 0 : _b2.call(_a2)) ? window.Capacitor : null;
+};
+const runBG = () => {
+  var _a2, _b2;
+  const c = runNative();
+  return c ? ((_a2 = c.Plugins) == null ? void 0 : _a2.BackgroundGeolocation) || ((_b2 = c.registerPlugin) == null ? void 0 : _b2.call(c, "BackgroundGeolocation")) : null;
+};
+const RUN_NOTE_IDS = Array.from({ length: 60 }, (_, i) => ({ id: 7100 + i }));
+async function apiSyncRuns(token, runs) {
+  if (DEMO_MODE || !token) return null;
+  try {
+    const res = await apiFetch(`${API_BASE_URL}/runs`, { method: "PUT", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ runs: runs.slice(0, 100) }) });
+    const data = await res.json().catch(() => ({}));
+    return res.ok && data.ok ? data.runs : null;
+  } catch {
+    return null;
+  }
+}
+function RunMap({ pts, height = 220, follow }) {
+  const el = useRef(null), M = useRef(null);
+  const ll = pts.map((p) => Array.isArray(p) ? p : [p.lat, p.lng]);
+  useEffect(() => {
+    const L = window.L;
+    if (!L || !el.current) return;
+    const map = L.map(el.current, { zoomControl: false }).setView([32.4, 53.7], 5);
+    map.attributionControl.setPrefix(false);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "\xA9 OpenStreetMap" }).addTo(map);
+    M.current = { map, line: L.polyline([], { color: "#FF2D3D", weight: 6 }).addTo(map), dot: L.circleMarker([0, 0], { radius: 8, color: "#fff", weight: 3, fillColor: "#FF2D3D", fillOpacity: 1 }), n: 0 };
+    setTimeout(() => M.current && map.invalidateSize(), 100);
+    return () => {
+      M.current = null;
+      map.remove();
+    };
+  }, []);
+  useEffect(() => {
+    const m = M.current;
+    if (!m || !ll.length || m.n === ll.length) return;
+    m.line.setLatLngs(ll);
+    m.dot.setLatLng(ll[ll.length - 1]).addTo(m.map);
+    if (follow) m.map.setView(ll[ll.length - 1], 17, { animate: false });
+    else m.map.fitBounds(m.line.getBounds(), { padding: [20, 20], maxZoom: 17 });
+    m.n = ll.length;
+  });
+  if (!window.L) return /* @__PURE__ */ React.createElement(RunRoute, { pts: ll.map(([lat, lng]) => ({ lat, lng })) });
+  return /* @__PURE__ */ React.createElement("div", { ref: el, className: "run-map", style: { height, borderRadius: 16, flexShrink: 0 } });
+}
+const RunSplits = ({ splits }) => splits && splits.length ? /* @__PURE__ */ React.createElement("div", { className: "text-xs" }, splits.map((s, i) => /* @__PURE__ */ React.createElement("div", { key: i, className: "flex justify-between", style: { borderTop: "1px solid #2c2a31", padding: "3px 0" } }, /* @__PURE__ */ React.createElement("span", null, "\u06A9\u06CC\u0644\u0648\u0645\u062A\u0631 ", i + 1), /* @__PURE__ */ React.createElement("b", { dir: "ltr", style: { color: s === Math.min(...splits) ? "#39FF88" : "inherit" } }, fmtMMSS(s))))) : null;
+function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe, preset }) {
+  var _a2;
+  const [cfg, setCfg] = useState({ type: (preset == null ? void 0 : preset.type) || "easy", lv: (preset == null ? void 0 : preset.lv) || 0, mins: {}, weight: 70, gps: true, sound: true, auto: false, goal: 15 });
+  const [resume, setResume] = useState(null);
+  const [pending, setPending] = useState(null);
+  const [open, setOpen] = useState(null);
   const [hist, setHist] = useState([]);
   const [live, setLive] = useState(null);
+  useBackStep(open !== null, () => setOpen(null));
+  useBackStep(Boolean(live), () => {
+    if (live.done) setLive(null);
+    else if (live.lockScreen) setLive((x) => ({ ...x, lockScreen: false }));
+    else if (!live.paused) pause(true);
+  });
   const R = useRef(null);
   const F = { fontFamily: "Vazirmatn, sans-serif" };
   const locked = !isAdmin && !isPaid;
@@ -5286,15 +5365,36 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
     setCfg(n);
     AppStorage.set("run-cfg", JSON.stringify({ ...n, type: preset ? void 0 : n.type }));
   };
+  const notes = async (r) => {
+    var _a3, _b2;
+    const LN = (_b2 = (_a3 = runNative()) == null ? void 0 : _a3.Plugins) == null ? void 0 : _b2.LocalNotifications;
+    if (!LN) return;
+    try {
+      await LN.cancel({ notifications: RUN_NOTE_IDS });
+      if (!r || !plan.length) return;
+      let t = 0;
+      const list = [];
+      plan.forEach((x, i) => {
+        t += x.s;
+        const wait = t - r.ms / 1e3 + Math.max(0, r.count);
+        if (wait > 1 && i < RUN_NOTE_IDS.length) list.push({ id: 7100 + i, title: "\u062F\u0648\u06CC\u062F\u0646", body: plan[i + 1] ? RUN_KIND[plan[i + 1].k][0] : "\u0628\u0631\u0646\u0627\u0645\u0647 \u062A\u0645\u0627\u0645 \u0634\u062F", schedule: { at: new Date(Date.now() + wait * 1e3), allowWhileIdle: true } });
+      });
+      if (list.length) await LN.schedule({ notifications: list });
+    } catch {
+    }
+  };
   const release = () => {
-    var _a2, _b2, _c, _d, _e, _f;
+    var _a3, _b2, _c, _d, _e, _f;
     const r = R.current;
     if (!r) return;
     clearInterval(r.timer);
     if (r.watch != null) navigator.geolocation.clearWatch(r.watch);
+    if (r.bgId) r.bgId.then((id) => runBG().removeWatcher({ id })).catch(() => {
+    });
+    notes(null);
     try {
       r.ctx && r.ctx.close();
-      (_d = (_c = (_b2 = (_a2 = window.Capacitor) == null ? void 0 : _a2.Plugins) == null ? void 0 : _b2.KeepAwake) == null ? void 0 : _c.allowSleep) == null ? void 0 : _d.call(_c);
+      (_d = (_c = (_b2 = (_a3 = window.Capacitor) == null ? void 0 : _a3.Plugins) == null ? void 0 : _b2.KeepAwake) == null ? void 0 : _c.allowSleep) == null ? void 0 : _d.call(_c);
       (_f = (_e = r.lock) == null ? void 0 : _e.release) == null ? void 0 : _f.call(_e);
     } catch {
     }
@@ -5311,9 +5411,24 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
       } catch {
       }
     });
-    AppStorage.get(runKey(accountId)).then((v) => {
+    AppStorage.get(runKey(accountId)).then(async (v) => {
+      let local = [];
       try {
-        if (alive && v) setHist(JSON.parse(v));
+        local = v ? JSON.parse(v) : [];
+      } catch {
+      }
+      if (alive) setHist(local);
+      const remote = await apiSyncRuns(authToken, local);
+      if (!alive || !remote) return;
+      const all = new Map([...remote, ...local].map((h) => [h.t, h]));
+      const merged = [...all.values()].sort((a, b) => b.t - a.t).slice(0, 200);
+      setHist(merged);
+      AppStorage.set(runKey(accountId), JSON.stringify(merged));
+    });
+    AppStorage.get("run-active").then((v) => {
+      try {
+        const o = v && JSON.parse(v);
+        if (alive && o && Date.now() - o.at < 6 * 36e5) setResume(o);
       } catch {
       }
     });
@@ -5325,7 +5440,7 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
     };
   }, []);
   const tone = (freq, n = 1) => {
-    var _a2;
+    var _a3;
     const r = R.current;
     if (!r || !cfg.sound) return;
     for (let i = 0; i < n; i++) {
@@ -5340,7 +5455,7 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
       o.stop(t + 0.2);
     }
     try {
-      (_a2 = navigator.vibrate) == null ? void 0 : _a2.call(navigator, n * 200);
+      (_a3 = navigator.vibrate) == null ? void 0 : _a3.call(navigator, n * 200);
     } catch {
     }
   };
@@ -5360,6 +5475,7 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
     const r = R.current;
     if (!r) return;
     r.gpsState = coords.accuracy <= 30 ? "ok" : "weak";
+    setTimeout(tick, 0);
     if (r.paused || coords.accuracy > 30) return;
     const p = { lat: coords.latitude, lng: coords.longitude, t: timestamp };
     if (!r.last) {
@@ -5375,11 +5491,13 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
     }
     r.m += d;
     r.kcal += d / 1e3 * cfg.weight * (d / dt > 2.2 ? 1 : 0.6);
+    r.moveAt = Date.now();
+    r.auto = false;
     r.last = p;
     r.pts = [...r.pts, p];
   };
   const tick = () => {
-    var _a2;
+    var _a3;
     const r = R.current;
     if (!r) return;
     const now = Date.now(), dt = now - r.stamp;
@@ -5402,9 +5520,14 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
       view({ count: c });
       return;
     }
+    if (cfg.auto && cfg.gps && plan.length <= 1 && r.gpsState === "ok" && now - r.moveAt > 1e4) r.auto = true;
+    if (r.auto) {
+      view({ auto: true });
+      return;
+    }
     r.ms += dt;
     const sec = r.ms / 1e3, s = segAt(sec);
-    const kind = ((_a2 = plan[s.i]) == null ? void 0 : _a2.k) || "run";
+    const kind = ((_a3 = plan[s.i]) == null ? void 0 : _a3.k) || "run";
     if (!cfg.gps) r.kcal += RUN_KIND[kind][2] * 3.5 * cfg.weight / 200 * (dt / 6e4);
     if (plan.length) {
       if (s.i !== r.seg) {
@@ -5418,14 +5541,21 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
         tone(900);
       }
     }
-    if (Math.floor(r.m / 1e3) > r.km) {
-      r.km = Math.floor(r.m / 1e3);
+    while (r.m >= (r.km + 1) * 1e3) {
+      r.km++;
+      r.splits = [...r.splits, Math.round((r.ms - r.kmMs) / 1e3)];
+      r.kmMs = r.ms;
       tone(1100, 2);
     }
-    view({ count: 0, si: s.i, left: s.left });
+    if (now - r.saved > 5e3) {
+      r.saved = now;
+      const { ms, m, kcal, km, kmMs, splits, pts, seg } = r;
+      AppStorage.set("run-active", JSON.stringify({ at: now, type: cfg.type, lv: cfg.lv, min: minutes, ms, m, kcal, km, kmMs, splits, seg, pts: pts.slice(-600) }));
+    }
+    view({ count: 0, auto: false, si: s.i, left: s.left, splits: r.splits });
   };
-  const start = () => {
-    var _a2, _b2, _c, _d, _e, _f;
+  const start = (from) => {
+    var _a3, _b2, _c, _d, _e, _f, _g, _h, _i;
     if (locked) {
       onSubscribe && onSubscribe();
       return;
@@ -5433,40 +5563,64 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
     const AC = window.AudioContext || window.webkitAudioContext;
     const ctx = new AC();
     ctx.resume();
-    R.current = { ctx, ms: 0, m: 0, kcal: 0, km: 0, pts: [], last: null, seg: 0, count: 5, stamp: Date.now(), paused: false, gpsState: cfg.gps ? "wait" : "off" };
-    if (cfg.gps) {
+    R.current = { ctx, ms: 0, m: 0, kcal: 0, km: 0, pts: [], last: null, seg: 0, count: 5, stamp: Date.now(), paused: false, gpsState: cfg.gps ? "wait" : "off", splits: [], kmMs: 0, saved: 0, moveAt: Date.now() + 5e3 };
+    if (from == null ? void 0 : from.ms) {
+      const { ms, m, kcal, km, kmMs, splits, pts, seg } = from;
+      Object.assign(R.current, { ms, m, kcal, km, kmMs, splits, pts, seg });
+    }
+    setResume(null);
+    const BG = cfg.gps && runBG();
+    if (BG) {
+      (_c = (_b2 = (_a3 = runNative().Plugins) == null ? void 0 : _a3.LocalNotifications) == null ? void 0 : _b2.requestPermissions) == null ? void 0 : _c.call(_b2);
+      R.current.bgId = Promise.resolve(BG.addWatcher({ backgroundTitle: "\u062F\u0648\u06CC\u062F\u0646 \u062F\u0631 \u062D\u0627\u0644 \u062B\u0628\u062A \u0627\u0633\u062A", backgroundMessage: "\u0628\u0631\u0627\u06CC \u062A\u0648\u0642\u0641\u060C \u0628\u0647 \u0628\u0631\u0646\u0627\u0645\u0647 \u0628\u0631\u06AF\u0631\u062F", requestPermissions: true, stale: false, distanceFilter: 3 }, (l, e) => {
+        if (l) onPos({ coords: l, timestamp: l.time });
+        else if (e && R.current) R.current.gpsState = "denied";
+      }));
+    } else if (cfg.gps) {
       if (!navigator.geolocation) R.current.gpsState = "denied";
       else R.current.watch = navigator.geolocation.watchPosition(onPos, (e) => {
         if (R.current) R.current.gpsState = e.code === 1 ? "denied" : "weak";
       }, { enableHighAccuracy: true, maximumAge: 0, timeout: 2e4 });
     }
     try {
-      (_d = (_c = (_b2 = (_a2 = window.Capacitor) == null ? void 0 : _a2.Plugins) == null ? void 0 : _b2.KeepAwake) == null ? void 0 : _c.keepAwake) == null ? void 0 : _d.call(_c);
-      (_e = navigator.wakeLock) == null ? void 0 : _e.request("screen").then((l) => {
+      (_g = (_f = (_e = (_d = window.Capacitor) == null ? void 0 : _d.Plugins) == null ? void 0 : _e.KeepAwake) == null ? void 0 : _f.keepAwake) == null ? void 0 : _g.call(_f);
+      (_h = navigator.wakeLock) == null ? void 0 : _h.request("screen").then((l) => {
         if (R.current) R.current.lock = l;
       }).catch(() => {
       });
     } catch {
     }
-    setLive({ sec: 0, m: 0, kcal: 0, pts: [], count: 5, gps: R.current.gpsState, si: 0, left: ((_f = plan[0]) == null ? void 0 : _f.s) || 0 });
+    setLive({ sec: 0, m: 0, kcal: 0, pts: [], count: 5, gps: R.current.gpsState, si: 0, left: ((_i = plan[0]) == null ? void 0 : _i.s) || 0 });
+    notes(R.current);
     R.current.timer = setInterval(tick, 250);
   };
+  useEffect(() => {
+    if (pending) {
+      setPending(null);
+      start(pending);
+    }
+  }, [pending]);
   const pause = (v) => {
     const r = R.current;
     if (!r) return;
     r.paused = v;
     r.stamp = Date.now();
+    r.moveAt = Date.now() + 5e3;
+    r.auto = false;
     r.last = null;
+    notes(v ? null : r);
     setLive((x) => ({ ...x, paused: v }));
   };
   const finish = () => {
     const r = R.current;
-    const item = { t: Date.now(), type: cfg.type, sec: Math.round(r.ms / 1e3), m: Math.round(r.m), kcal: Math.round(r.kcal), tag: preset == null ? void 0 : preset.tag };
+    const item = { t: Date.now(), type: cfg.type, sec: Math.round(r.ms / 1e3), m: Math.round(r.m), kcal: Math.round(r.kcal), tag: preset == null ? void 0 : preset.tag, splits: r.splits, pts: r.pts.filter((_, i) => i % Math.ceil(r.pts.length / 150 || 1) === 0).map((p) => [+p.lat.toFixed(5), +p.lng.toFixed(5)]) };
+    AppStorage.set("run-active", "");
     const saved = item.sec >= 60;
     if (saved) {
       const next = [item, ...hist].slice(0, 200);
       setHist(next);
       AppStorage.set(runKey(accountId), JSON.stringify(next));
+      apiSyncRuns(authToken, [item]);
     }
     release();
     setLive((x) => ({ ...x, ...item, done: true, saved }));
@@ -5479,14 +5633,27 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
     const seg = plan[live.si], K = seg ? RUN_KIND[seg.k] : null, next = plan[live.si + 1];
     const big = { flex: 1, borderRadius: 16, padding: "15px 0", fontWeight: 900, fontSize: 16, userSelect: "none" };
     const GPS = { ok: ["GPS \u0622\u0645\u0627\u062F\u0647", "#12914A"], wait: ["\u062F\u0631 \u062D\u0627\u0644 \u067E\u06CC\u062F\u0627 \u06A9\u0631\u062F\u0646 GPS\u2026", "#F5A524"], weak: ["GPS \u0636\u0639\u06CC\u0641\u061B \u0628\u0631\u0648 \u0641\u0636\u0627\u06CC \u0628\u0627\u0632", "#F5A524"], denied: ["\u0627\u062C\u0627\u0632\u0647\u200C\u06CC \u0645\u0648\u0642\u0639\u06CC\u062A \u062F\u0627\u062F\u0647 \u0646\u0634\u062F\u0647", "#D91E2B"], off: ["\u0628\u062F\u0648\u0646 GPS", "#8A8790"] }[live.gps];
-    return /* @__PURE__ */ React.createElement("div", { dir: APP_DIR, "data-testid": "run-live", style: { ...F, position: "fixed", inset: 0, zIndex: 9999, background: live.lockScreen ? "#000" : "#fff", color: live.lockScreen ? "#F3EEE6" : "#0B0B0D", display: "flex", flexDirection: "column", gap: 12, padding: "14px 18px calc(18px + env(safe-area-inset-bottom))", overflowY: "auto" } }, /* @__PURE__ */ React.createElement("div", { className: "flex justify-between items-center text-xs font-black" }, /* @__PURE__ */ React.createElement("span", { style: { color: GPS[1] } }, "\u25CF ", GPS[0]), /* @__PURE__ */ React.createElement("span", null, T.name)), K && !live.done && /* @__PURE__ */ React.createElement("div", { className: "text-center rounded-2xl py-2", style: { background: K[1], color: "#fff" } }, /* @__PURE__ */ React.createElement("div", { className: "text-xl font-black" }, K[0]), /* @__PURE__ */ React.createElement("div", { dir: "ltr", style: { fontSize: 44, fontWeight: 900, lineHeight: 1.1 } }, fmtMMSS(Math.ceil(live.left))), /* @__PURE__ */ React.createElement("div", { className: "text-[11px]" }, next ? `\u0628\u0639\u062F\u06CC: ${RUN_KIND[next.k][0]}` : "\u0628\u062E\u0634 \u0622\u062E\u0631", " \u2022 ", live.si + 1, " \u0627\u0632 ", plan.length)), !K && plan.length > 0 && !live.done && /* @__PURE__ */ React.createElement("div", { className: "text-center font-black", style: { color: "#12914A" } }, "\u0628\u0631\u0646\u0627\u0645\u0647 \u06A9\u0627\u0645\u0644 \u0634\u062F\u061B \xAB\u067E\u0627\u06CC\u0627\u0646\xBB \u0631\u0627 \u0628\u0632\u0646."), live.done && /* @__PURE__ */ React.createElement("div", { className: "text-center text-xl font-black" }, live.saved ? "\u062A\u0645\u0631\u06CC\u0646 \u0630\u062E\u06CC\u0631\u0647 \u0634\u062F \u2713" : "\u06A9\u0645\u062A\u0631 \u0627\u0632 \u06F1 \u062F\u0642\u06CC\u0642\u0647 \u0628\u0648\u062F\u061B \u0630\u062E\u06CC\u0631\u0647 \u0646\u0634\u062F"), /* @__PURE__ */ React.createElement("div", { className: "text-center" }, /* @__PURE__ */ React.createElement("div", { dir: "ltr", style: { fontSize: live.lockScreen ? 110 : 84, fontWeight: 900, lineHeight: 1.05 } }, (live.m / 1e3).toFixed(2)), /* @__PURE__ */ React.createElement("div", { className: "text-sm font-black", style: { color: "#D91E2B" } }, "\u06A9\u06CC\u0644\u0648\u0645\u062A\u0631")), /* @__PURE__ */ React.createElement("div", { className: "flex" }, stat("\u0632\u0645\u0627\u0646", runTime(live.sec)), stat("\u062F\u0642\u06CC\u0642\u0647/\u06A9\u06CC\u0644\u0648\u0645\u062A\u0631", runPace(live.sec, live.m)), stat("\u06A9\u0627\u0644\u0631\u06CC", Math.round(live.kcal))), !live.lockScreen && /* @__PURE__ */ React.createElement(RunRoute, { pts: live.pts }), /* @__PURE__ */ React.createElement("div", { className: "flex-1" }), live.done ? /* @__PURE__ */ React.createElement("button", { onClick: () => setLive(null), style: { ...big, flex: "none", background: "#D91E2B", color: "#fff" } }, "\u0628\u0627\u0632\u06AF\u0634\u062A") : live.lockScreen ? /* @__PURE__ */ React.createElement("button", { onDoubleClick: () => setLive((x) => ({ ...x, lockScreen: false })), style: { ...big, flex: "none", border: "2px solid #444" } }, "\u{1F512} \u062F\u0648 \u0628\u0627\u0631 \u0628\u0632\u0646 \u062A\u0627 \u0628\u0627\u0632 \u0634\u0648\u062F") : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { onClick: () => setLive((x) => ({ ...x, lockScreen: true })), style: { ...big, flex: "none", border: "2px solid #E3E1DC" } }, "\u{1F512} \u0642\u0641\u0644 \u0635\u0641\u062D\u0647 (\u0628\u0631\u0627\u06CC \u062C\u06CC\u0628 \u0648 \u0628\u0627\u0632\u0648\u0628\u0646\u062F)"), /* @__PURE__ */ React.createElement("div", { className: "flex gap-3" }, /* @__PURE__ */ React.createElement("button", { onClick: () => pause(!live.paused), style: { ...big, background: "#D91E2B", color: "#fff" } }, live.paused ? "\u0627\u062F\u0627\u0645\u0647" : "\u275A\u275A \u062A\u0648\u0642\u0641"), live.paused && /* @__PURE__ */ React.createElement("button", { onClick: finish, style: { ...big, background: "#0B0B0D", color: "#fff" } }, "\u25A0 \u067E\u0627\u06CC\u0627\u0646 \u0648 \u0630\u062E\u06CC\u0631\u0647"))));
+    return /* @__PURE__ */ React.createElement("div", { dir: APP_DIR, "data-testid": "run-live", style: { ...F, position: "fixed", inset: 0, zIndex: 9999, background: live.lockScreen ? "#000" : "#0B0B0D", color: "#F3EEE6", display: "flex", flexDirection: "column", gap: 12, padding: "14px 18px calc(18px + env(safe-area-inset-bottom))", overflowY: "auto" } }, /* @__PURE__ */ React.createElement("div", { className: "flex justify-between items-center text-xs font-black" }, /* @__PURE__ */ React.createElement("span", { style: { color: GPS[1] } }, "\u25CF ", GPS[0]), /* @__PURE__ */ React.createElement("span", null, T.name)), K && !live.done && /* @__PURE__ */ React.createElement("div", { className: "text-center rounded-2xl py-2", style: { background: K[1], color: "#fff" } }, /* @__PURE__ */ React.createElement("div", { className: "text-xl font-black" }, K[0]), /* @__PURE__ */ React.createElement("div", { dir: "ltr", style: { fontSize: 44, fontWeight: 900, lineHeight: 1.1 } }, fmtMMSS(Math.ceil(live.left))), /* @__PURE__ */ React.createElement("div", { className: "text-[11px]" }, next ? `\u0628\u0639\u062F\u06CC: ${RUN_KIND[next.k][0]}` : "\u0628\u062E\u0634 \u0622\u062E\u0631", " \u2022 ", live.si + 1, " \u0627\u0632 ", plan.length)), !K && plan.length > 0 && !live.done && /* @__PURE__ */ React.createElement("div", { className: "text-center font-black", style: { color: "#12914A" } }, "\u0628\u0631\u0646\u0627\u0645\u0647 \u06A9\u0627\u0645\u0644 \u0634\u062F\u061B \xAB\u067E\u0627\u06CC\u0627\u0646\xBB \u0631\u0627 \u0628\u0632\u0646."), live.done && /* @__PURE__ */ React.createElement("div", { className: "text-center text-xl font-black" }, live.saved ? "\u062A\u0645\u0631\u06CC\u0646 \u0630\u062E\u06CC\u0631\u0647 \u0634\u062F \u2713" : "\u06A9\u0645\u062A\u0631 \u0627\u0632 \u06F1 \u062F\u0642\u06CC\u0642\u0647 \u0628\u0648\u062F\u061B \u0630\u062E\u06CC\u0631\u0647 \u0646\u0634\u062F"), /* @__PURE__ */ React.createElement("div", { className: "text-center" }, /* @__PURE__ */ React.createElement("div", { dir: "ltr", style: { fontSize: live.lockScreen ? 110 : 84, fontWeight: 900, lineHeight: 1.05 } }, (live.m / 1e3).toFixed(2)), /* @__PURE__ */ React.createElement("div", { className: "text-sm font-black", style: { color: "#D91E2B" } }, "\u06A9\u06CC\u0644\u0648\u0645\u062A\u0631")), /* @__PURE__ */ React.createElement("div", { className: "flex" }, stat("\u0632\u0645\u0627\u0646", runTime(live.sec)), stat("\u062F\u0642\u06CC\u0642\u0647/\u06A9\u06CC\u0644\u0648\u0645\u062A\u0631", runPace(live.sec, live.m)), stat("\u06A9\u0627\u0644\u0631\u06CC", Math.round(live.kcal))), live.auto && /* @__PURE__ */ React.createElement("div", { className: "text-center font-black", style: { color: "#F5A524" } }, "\u062A\u0648\u0642\u0641 \u062E\u0648\u062F\u06A9\u0627\u0631\u061B \u062D\u0631\u06A9\u062A \u06A9\u0646 \u062A\u0627 \u0627\u062F\u0627\u0645\u0647 \u067E\u06CC\u062F\u0627 \u06A9\u0646\u062F"), !live.lockScreen && /* @__PURE__ */ React.createElement(RunMap, { key: live.done ? "sum" : "live", pts: live.pts, follow: !live.done, height: live.done ? 260 : 210 }), !live.lockScreen && /* @__PURE__ */ React.createElement(RunSplits, { splits: live.done ? live.splits : (_a2 = live.splits) == null ? void 0 : _a2.slice(-2) }), live.done && live.saved && /* @__PURE__ */ React.createElement("button", { onClick: () => {
+      var _a3, _b2, _c, _d, _e;
+      const text = `\u062F\u0648\u06CC\u062F\u0646 \u0645\u0646: ${(live.m / 1e3).toFixed(2)} \u06A9\u06CC\u0644\u0648\u0645\u062A\u0631 \u062F\u0631 ${runTime(live.sec)} (${runPace(live.sec, live.m)} \u062F\u0642\u06CC\u0642\u0647/\u06A9\u06CC\u0644\u0648\u0645\u062A\u0631) \u2014 Naseri Boxing`;
+      const S = (_b2 = (_a3 = runNative()) == null ? void 0 : _a3.Plugins) == null ? void 0 : _b2.Share;
+      (_e = (_d = S ? S.share({ text }) : navigator.share ? navigator.share({ text }) : (_c = navigator.clipboard) == null ? void 0 : _c.writeText(text)) == null ? void 0 : _d.catch) == null ? void 0 : _e.call(_d, () => {
+      });
+    }, style: { ...big, flex: "none", border: "2px solid #444" } }, "\u0627\u0634\u062A\u0631\u0627\u06A9\u200C\u06AF\u0630\u0627\u0631\u06CC \u0646\u062A\u06CC\u062C\u0647"), /* @__PURE__ */ React.createElement("div", { className: "flex-1" }), live.done ? /* @__PURE__ */ React.createElement("button", { onClick: () => setLive(null), style: { ...big, flex: "none", background: "#D91E2B", color: "#fff" } }, "\u0628\u0627\u0632\u06AF\u0634\u062A") : live.lockScreen ? /* @__PURE__ */ React.createElement("button", { onDoubleClick: () => setLive((x) => ({ ...x, lockScreen: false })), style: { ...big, flex: "none", border: "2px solid #444" } }, "\u{1F512} \u062F\u0648 \u0628\u0627\u0631 \u0628\u0632\u0646 \u062A\u0627 \u0628\u0627\u0632 \u0634\u0648\u062F") : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { onClick: () => setLive((x) => ({ ...x, lockScreen: true })), style: { ...big, flex: "none", border: "2px solid #333" } }, "\u{1F512} \u0642\u0641\u0644 \u0635\u0641\u062D\u0647 (\u0628\u0631\u0627\u06CC \u062C\u06CC\u0628 \u0648 \u0628\u0627\u0632\u0648\u0628\u0646\u062F)"), /* @__PURE__ */ React.createElement("div", { className: "flex gap-3" }, /* @__PURE__ */ React.createElement("button", { onClick: () => pause(!live.paused), style: { ...big, background: "#D91E2B", color: "#fff" } }, live.paused ? "\u0627\u062F\u0627\u0645\u0647" : "\u275A\u275A \u062A\u0648\u0642\u0641"), live.paused && /* @__PURE__ */ React.createElement("button", { onClick: finish, style: { ...big, background: "#F3EEE6", color: "#0B0B0D" } }, "\u25A0 \u067E\u0627\u06CC\u0627\u0646 \u0648 \u0630\u062E\u06CC\u0631\u0647"))));
   }
   const week = hist.filter((h) => Date.now() - h.t < 7 * 864e5);
   const sum = (a, k) => a.reduce((x, h) => x + h[k], 0);
   const paced = hist.filter((h) => h.m >= 1e3);
-  return /* @__PURE__ */ React.createElement("div", { className: "flex-1 overflow-y-auto px-5 pt-3 pb-8 flex flex-col gap-3 [&>*]:shrink-0", dir: APP_DIR, style: { ...F, color: "#F3EEE6" } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("button", { onClick: onBack, style: small }, tr("\u203A \u0628\u0627\u0632\u06AF\u0634\u062A")), /* @__PURE__ */ React.createElement("h1", { className: "text-lg font-black" }, tr("\u062F\u0648\u06CC\u062F\u0646"))), locked && /* @__PURE__ */ React.createElement("div", { style: { ...card, border: "1px solid #F5C84B", color: "#F5C84B" }, className: "text-sm font-bold" }, "\u{1F512} \u0627\u06CC\u0646 \u0628\u062E\u0634 \u0645\u062E\u0635\u0648\u0635 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u062F\u0627\u0631\u0627\u06CC \u0627\u0634\u062A\u0631\u0627\u06A9 \u0627\u0633\u062A."), /* @__PURE__ */ React.createElement("div", { style: card, className: "flex" }, stat("\u06A9\u06CC\u0644\u0648\u0645\u062A\u0631 \u0627\u06CC\u0646 \u0647\u0641\u062A\u0647", (sum(week, "m") / 1e3).toFixed(1)), stat("\u062F\u0642\u06CC\u0642\u0647", Math.round(sum(week, "sec") / 60)), stat("\u06A9\u0627\u0644\u0631\u06CC", sum(week, "kcal"))), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-3 gap-2" }, Object.entries(RUN_TYPES).map(([k, x]) => /* @__PURE__ */ React.createElement("button", { key: k, "data-testid": "run-" + k, onClick: () => update({ type: k }), style: chip(cfg.type === k) }, x.name))), /* @__PURE__ */ React.createElement("div", { style: card, className: "text-sm leading-7" }, T.tip, planSec > 0 && /* @__PURE__ */ React.createElement("div", { style: { color: "#F5C84B" } }, "\u0645\u062F\u062A \u06A9\u0644: ", Math.round(planSec / 60), " \u062F\u0642\u06CC\u0642\u0647", plan.length > 1 ? ` \u2022 ${plan.length} \u0628\u062E\u0634` : "")), cfg.type !== "free" && /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-3 gap-2" }, ["\u0645\u0628\u062A\u062F\u06CC", "\u0645\u062A\u0648\u0633\u0637", "\u067E\u06CC\u0634\u0631\u0641\u062A\u0647"].map((n, i) => /* @__PURE__ */ React.createElement("button", { key: n, onClick: () => update({ lv: i, mins: {} }), style: chip(cfg.lv === i) }, n))), T.min && /* @__PURE__ */ React.createElement(TimerStepper, { label: "\u0645\u062F\u062A \u062F\u0648\u06CC\u062F\u0646 (\u062F\u0642\u06CC\u0642\u0647)", value: minutes, min: 10, max: 120, step: 5, onChange: (v) => update({ mins: { ...cfg.mins, [cfg.type]: v } }) }), /* @__PURE__ */ React.createElement(TimerStepper, { label: "\u0648\u0632\u0646 \u062A\u0648 (\u06A9\u06CC\u0644\u0648)", value: cfg.weight, min: 35, max: 160, step: 1, onChange: (v) => update({ weight: v }) }), /* @__PURE__ */ React.createElement(TimerToggle, { label: "GPS (\u0631\u0648\u06CC \u062A\u0631\u062F\u0645\u06CC\u0644 \u062E\u0627\u0645\u0648\u0634 \u06A9\u0646)", on: cfg.gps, onClick: () => update({ gps: !cfg.gps }) }), /* @__PURE__ */ React.createElement(TimerToggle, { label: "\u0628\u0648\u0642 \u0648 \u0644\u0631\u0632\u0634", on: cfg.sound, onClick: () => update({ sound: !cfg.sound }) }), /* @__PURE__ */ React.createElement("button", { onClick: start, className: "w-full py-4 text-lg", style: { ...F, background: "#D91E2B", color: "#fff", borderRadius: 16, fontWeight: 900 } }, locked ? "\u{1F512} \u062E\u0631\u06CC\u062F \u0627\u0634\u062A\u0631\u0627\u06A9" : "\u25B6 \u0634\u0631\u0648\u0639 \u062F\u0648\u06CC\u062F\u0646"), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] leading-5", style: { color: "#CFC9BF" } }, "\u0647\u0646\u06AF\u0627\u0645 \u062F\u0648\u06CC\u062F\u0646 \u0628\u0631\u0646\u0627\u0645\u0647 \u0631\u0627 \u0628\u0627\u0632 \u0648 \u0635\u0641\u062D\u0647 \u0631\u0627 \u0631\u0648\u0634\u0646 \u0646\u06AF\u0647 \u062F\u0627\u0631 (\u0627\u0632 \xAB\u0642\u0641\u0644 \u0635\u0641\u062D\u0647\xBB \u0627\u0633\u062A\u0641\u0627\u062F\u0647 \u06A9\u0646). \u0627\u06AF\u0631 \u062F\u0631\u062F \u0642\u0641\u0633\u0647\u200C\u06CC \u0633\u06CC\u0646\u0647\u060C \u0633\u0631\u06AF\u06CC\u062C\u0647 \u06CC\u0627 \u062A\u0646\u06AF\u06CC \u0646\u0641\u0633 \u063A\u06CC\u0631\u0639\u0627\u062F\u06CC \u062F\u0627\u0634\u062A\u06CC\u060C \u0628\u0627\u06CC\u0633\u062A."), !locked && hist.length > 0 && /* @__PURE__ */ React.createElement("div", { style: card, className: "text-xs leading-6" }, paced.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "font-black mb-1", style: { color: "#F5C84B" } }, "\u0631\u06A9\u0648\u0631\u062F: ", (Math.max(...paced.map((h) => h.m)) / 1e3).toFixed(2), " \u06A9\u06CC\u0644\u0648\u0645\u062A\u0631 \u2022 \u0628\u0647\u062A\u0631\u06CC\u0646 \u0633\u0631\u0639\u062A ", paced.map((h) => runPace(h.sec, h.m)).sort()[0]), hist.slice(0, 8).map((h) => {
-    var _a2;
-    return /* @__PURE__ */ React.createElement("div", { key: h.t, className: "flex justify-between gap-2", style: { borderTop: "1px solid #2c2a31" } }, /* @__PURE__ */ React.createElement("span", null, new Date(h.t).toLocaleDateString("fa-IR"), " ", (_a2 = RUN_TYPES[h.type]) == null ? void 0 : _a2.name), /* @__PURE__ */ React.createElement("span", { dir: "ltr" }, (h.m / 1e3).toFixed(2), "km \xB7 ", runTime(h.sec)));
+  return /* @__PURE__ */ React.createElement("div", { className: "flex-1 overflow-y-auto px-5 pt-3 pb-8 flex flex-col gap-3 [&>*]:shrink-0", dir: APP_DIR, style: { ...F, color: "#F3EEE6" } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("button", { onClick: onBack, style: small }, tr("\u203A \u0628\u0627\u0632\u06AF\u0634\u062A")), /* @__PURE__ */ React.createElement("h1", { className: "text-lg font-black" }, tr("\u062F\u0648\u06CC\u062F\u0646"))), locked && /* @__PURE__ */ React.createElement("div", { style: { ...card, border: "1px solid #F5C84B", color: "#F5C84B" }, className: "text-sm font-bold" }, "\u{1F512} \u0627\u06CC\u0646 \u0628\u062E\u0634 \u0645\u062E\u0635\u0648\u0635 \u06A9\u0627\u0631\u0628\u0631\u0627\u0646 \u062F\u0627\u0631\u0627\u06CC \u0627\u0634\u062A\u0631\u0627\u06A9 \u0627\u0633\u062A."), resume && !locked && /* @__PURE__ */ React.createElement("button", { onClick: () => {
+    update({ type: resume.type, lv: resume.lv, mins: { ...cfg.mins, [resume.type]: resume.min } });
+    setPending(resume);
+  }, style: { ...chip(true), padding: 14 } }, "\u0627\u062F\u0627\u0645\u0647\u200C\u06CC \u062F\u0648\u06CC\u062F\u0646 \u0646\u06CC\u0645\u0647\u200C\u06A9\u0627\u0631\u0647 (", (resume.m / 1e3).toFixed(2), " \u06A9\u06CC\u0644\u0648\u0645\u062A\u0631)"), /* @__PURE__ */ React.createElement("div", { style: card }, /* @__PURE__ */ React.createElement("div", { className: "flex justify-between text-xs font-black mb-1" }, /* @__PURE__ */ React.createElement("span", null, "\u0647\u062F\u0641 \u0647\u0641\u062A\u0647"), /* @__PURE__ */ React.createElement("span", { dir: "ltr" }, (sum(week, "m") / 1e3).toFixed(1), " / ", cfg.goal, " km")), /* @__PURE__ */ React.createElement("div", { style: { height: 10, borderRadius: 5, background: "#2c2a31", overflow: "hidden" } }, /* @__PURE__ */ React.createElement("div", { style: { height: "100%", width: `${Math.min(100, sum(week, "m") / (cfg.goal * 10))}%`, background: "linear-gradient(90deg,#D91E2B,#FF7A45)" } })), /* @__PURE__ */ React.createElement("div", { className: "flex items-end gap-1 mt-3", dir: "ltr", style: { height: 56 } }, [7, 6, 5, 4, 3, 2, 1, 0].map((w) => {
+    const km = (n) => sum(hist.filter((h) => Math.floor((Date.now() - h.t) / (7 * 864e5)) === n), "m");
+    const top = Math.max(1, ...[0, 1, 2, 3, 4, 5, 6, 7].map(km));
+    return /* @__PURE__ */ React.createElement("div", { key: w, className: "flex-1 rounded-t", style: { height: `${Math.max(4, km(w) / top * 100)}%`, background: w ? "#55535a" : "#D91E2B" } });
+  })), /* @__PURE__ */ React.createElement("div", { className: "text-[10px] text-center", style: { color: "#8A8790" } }, "\u06F8 \u0647\u0641\u062A\u0647\u200C\u06CC \u0627\u062E\u06CC\u0631")), /* @__PURE__ */ React.createElement("div", { style: card, className: "flex" }, stat("\u06A9\u06CC\u0644\u0648\u0645\u062A\u0631 \u0627\u06CC\u0646 \u0647\u0641\u062A\u0647", (sum(week, "m") / 1e3).toFixed(1)), stat("\u062F\u0642\u06CC\u0642\u0647", Math.round(sum(week, "sec") / 60)), stat("\u06A9\u0627\u0644\u0631\u06CC", sum(week, "kcal"))), /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-3 gap-2" }, Object.entries(RUN_TYPES).map(([k, x]) => /* @__PURE__ */ React.createElement("button", { key: k, "data-testid": "run-" + k, onClick: () => update({ type: k }), style: chip(cfg.type === k) }, x.name))), /* @__PURE__ */ React.createElement("div", { style: card, className: "text-sm leading-7" }, T.tip, planSec > 0 && /* @__PURE__ */ React.createElement("div", { style: { color: "#F5C84B" } }, "\u0645\u062F\u062A \u06A9\u0644: ", Math.round(planSec / 60), " \u062F\u0642\u06CC\u0642\u0647", plan.length > 1 ? ` \u2022 ${plan.length} \u0628\u062E\u0634` : "")), cfg.type !== "free" && /* @__PURE__ */ React.createElement("div", { className: "grid grid-cols-3 gap-2" }, ["\u0645\u0628\u062A\u062F\u06CC", "\u0645\u062A\u0648\u0633\u0637", "\u067E\u06CC\u0634\u0631\u0641\u062A\u0647"].map((n, i) => /* @__PURE__ */ React.createElement("button", { key: n, onClick: () => update({ lv: i, mins: {} }), style: chip(cfg.lv === i) }, n))), T.min && /* @__PURE__ */ React.createElement(TimerStepper, { label: "\u0645\u062F\u062A \u062F\u0648\u06CC\u062F\u0646 (\u062F\u0642\u06CC\u0642\u0647)", value: minutes, min: 10, max: 120, step: 5, onChange: (v) => update({ mins: { ...cfg.mins, [cfg.type]: v } }) }), /* @__PURE__ */ React.createElement(TimerStepper, { label: "\u0648\u0632\u0646 \u062A\u0648 (\u06A9\u06CC\u0644\u0648)", value: cfg.weight, min: 35, max: 160, step: 1, onChange: (v) => update({ weight: v }) }), /* @__PURE__ */ React.createElement(TimerToggle, { label: "GPS (\u0631\u0648\u06CC \u062A\u0631\u062F\u0645\u06CC\u0644 \u062E\u0627\u0645\u0648\u0634 \u06A9\u0646)", on: cfg.gps, onClick: () => update({ gps: !cfg.gps }) }), /* @__PURE__ */ React.createElement(TimerStepper, { label: "\u0647\u062F\u0641 \u0647\u0641\u062A\u06AF\u06CC (\u06A9\u06CC\u0644\u0648\u0645\u062A\u0631)", value: cfg.goal, min: 5, max: 150, step: 5, onChange: (v) => update({ goal: v }) }), /* @__PURE__ */ React.createElement(TimerToggle, { label: "\u062A\u0648\u0642\u0641 \u062E\u0648\u062F\u06A9\u0627\u0631 (\u062F\u0648\u06CC \u0622\u0632\u0627\u062F \u0648 \u0622\u0631\u0627\u0645)", on: cfg.auto, onClick: () => update({ auto: !cfg.auto }) }), /* @__PURE__ */ React.createElement(TimerToggle, { label: "\u0628\u0648\u0642 \u0648 \u0644\u0631\u0632\u0634", on: cfg.sound, onClick: () => update({ sound: !cfg.sound }) }), /* @__PURE__ */ React.createElement("button", { onClick: () => start(), className: "w-full py-4 text-lg", style: { ...F, background: "#D91E2B", color: "#fff", borderRadius: 16, fontWeight: 900 } }, locked ? "\u{1F512} \u062E\u0631\u06CC\u062F \u0627\u0634\u062A\u0631\u0627\u06A9" : "\u25B6 \u0634\u0631\u0648\u0639 \u062F\u0648\u06CC\u062F\u0646"), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] leading-5", style: { color: "#CFC9BF" } }, "\u062F\u0631 \u0627\u067E \u0627\u0646\u062F\u0631\u0648\u06CC\u062F \u0628\u0627 \u0635\u0641\u062D\u0647\u200C\u06CC \u062E\u0627\u0645\u0648\u0634 \u0647\u0645 \u062B\u0628\u062A \u0627\u062F\u0627\u0645\u0647 \u062F\u0627\u0631\u062F\u061B \u0627\u0639\u0644\u0627\u0646 \u0645\u0648\u0642\u0639\u06CC\u062A \u0648 \u0627\u062C\u0627\u0632\u0647\u200C\u06CC \u0627\u0639\u0644\u0627\u0646\u200C\u0647\u0627 \u0631\u0627 \u062A\u0623\u06CC\u06CC\u062F \u06A9\u0646 \u0648 \u0635\u0631\u0641\u0647\u200C\u062C\u0648\u06CC\u06CC \u0628\u0627\u062A\u0631\u06CC \u0631\u0627 \u0628\u0631\u0627\u06CC \u0627\u06CC\u0646 \u0628\u0631\u0646\u0627\u0645\u0647 \u062E\u0627\u0645\u0648\u0634 \u06A9\u0646. \u062F\u0631 \u0646\u0633\u062E\u0647\u200C\u06CC \u0648\u0628 \u0635\u0641\u062D\u0647 \u0628\u0627\u06CC\u062F \u0631\u0648\u0634\u0646 \u0628\u0645\u0627\u0646\u062F. \u0627\u06AF\u0631 \u062F\u0631\u062F \u0642\u0641\u0633\u0647\u200C\u06CC \u0633\u06CC\u0646\u0647\u060C \u0633\u0631\u06AF\u06CC\u062C\u0647 \u06CC\u0627 \u062A\u0646\u06AF\u06CC \u0646\u0641\u0633 \u063A\u06CC\u0631\u0639\u0627\u062F\u06CC \u062F\u0627\u0634\u062A\u06CC\u060C \u0628\u0627\u06CC\u0633\u062A."), !locked && hist.length > 0 && /* @__PURE__ */ React.createElement("div", { style: card, className: "text-xs leading-6" }, paced.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "font-black mb-1", style: { color: "#F5C84B" } }, "\u0631\u06A9\u0648\u0631\u062F: ", (Math.max(...paced.map((h) => h.m)) / 1e3).toFixed(2), " \u06A9\u06CC\u0644\u0648\u0645\u062A\u0631 \u2022 \u0628\u0647\u062A\u0631\u06CC\u0646 \u0633\u0631\u0639\u062A ", paced.map((h) => runPace(h.sec, h.m)).sort()[0]), hist.slice(0, 15).map((h) => {
+    var _a3, _b2;
+    return /* @__PURE__ */ React.createElement("div", { key: h.t, style: { borderTop: "1px solid #2c2a31" } }, /* @__PURE__ */ React.createElement("button", { onClick: () => setOpen(open === h.t ? null : h.t), className: "w-full flex justify-between gap-2 py-1" }, /* @__PURE__ */ React.createElement("span", null, new Date(h.t).toLocaleDateString("fa-IR"), " ", (_a3 = RUN_TYPES[h.type]) == null ? void 0 : _a3.name), /* @__PURE__ */ React.createElement("span", { dir: "ltr" }, (h.m / 1e3).toFixed(2), "km \xB7 ", runTime(h.sec))), open === h.t && /* @__PURE__ */ React.createElement("div", { className: "flex flex-col gap-2 pb-2" }, ((_b2 = h.pts) == null ? void 0 : _b2.length) > 1 && /* @__PURE__ */ React.createElement(RunMap, { pts: h.pts, height: 180 }), /* @__PURE__ */ React.createElement("div", null, "\u0633\u0631\u0639\u062A ", runPace(h.sec, h.m), " \u2022 ", h.kcal, " \u06A9\u0627\u0644\u0631\u06CC"), /* @__PURE__ */ React.createElement(RunSplits, { splits: h.splits })));
   })));
 }
 function jrRunFor(day, cfg) {
@@ -5501,6 +5668,9 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, accountId, onS
   const [view, setView] = useState("menu");
   const [cfg, setCfg] = useState(DR_DEFAULT_CFG);
   const [run, setRun] = useState(null);
+  useBackStep(view !== "menu", () => setView("menu"));
+  useBackStep(["guard", "punch", "move", "mix"].includes(view), () => setView("hub"));
+  useBackStep(Boolean(run), () => exitRun());
   const gate = useTrainGate();
   const [loaded, setLoaded] = useState(false);
   const [audioMap, setAudioMap] = useState(null);
@@ -5847,14 +6017,14 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, accountId, onS
       { key: "callout", ice: true, label: tr("\u06A9\u0627\u0644\u200C\u0627\u0648\u062A \u0628\u0648\u06A9\u0633"), img: "assets/sc-drills.webp?v=37", onClick: () => setView("hub") },
       { key: "rhythm", ice: true, label: tr("\u0634\u062F\u0648 \u0631\u06CC\u062A\u0645\u06CC\u06A9"), img: "assets/sc-rhythm.webp?v=43", onClick: () => setView("rhythm") },
       { key: "shock", ice: true, label: tr("\u062A\u0642\u0648\u06CC\u062A \u0634\u0648\u06A9 \u0636\u0631\u0628\u0627\u062A"), img: "assets/sc-shock.webp?v=46", onClick: () => setView("shock") },
-      { key: "run", ice: true, locked: !isAdmin && !isPaid, label: tr("\u062F\u0648\u06CC\u062F\u0646"), img: RUN_ICON, onClick: () => setView("run") }
+      { key: "run", ice: true, locked: !isAdmin && !isPaid, label: tr("\u062F\u0648\u06CC\u062F\u0646"), img: "assets/sc-run.webp?v=48", onClick: () => setView("run") }
     ] }));
   }
   if (view === "rhythm") {
     return /* @__PURE__ */ React.createElement(RhythmScreen, { isAdmin, authToken, isPaid, onSubscribe, onBack: () => setView("menu") });
   }
   if (view === "run") {
-    return /* @__PURE__ */ React.createElement(RunScreen, { isAdmin, isPaid, accountId, onSubscribe, onBack: () => setView("menu") });
+    return /* @__PURE__ */ React.createElement(RunScreen, { authToken, isAdmin, isPaid, accountId, onSubscribe, onBack: () => setView("menu") });
   }
   if (view === "shock") {
     return /* @__PURE__ */ React.createElement(ShockScreen, { isAdmin, authToken, isPaid, onSubscribe, onBack: () => setView("menu") });
@@ -6807,6 +6977,7 @@ function ContentEditor({ kind, title, initial, onSave, onReset, onCancel }) {
 function EditableContent({ kind, title, items, paragraph, isAdmin, onSave, onReset, onBack }) {
   const h = React.createElement;
   const [editing, setEditing] = useState(false);
+  useBackStep(editing, () => setEditing(false));
   if (editing) {
     return h(ContentEditor, {
       kind,
@@ -6832,6 +7003,7 @@ function EditableContent({ kind, title, items, paragraph, isAdmin, onSave, onRes
 }
 function AccordionScreen({ title, items, onBack, headerExtra }) {
   const [openIndex, setOpenIndex] = useState(null);
+  useBackStep(openIndex !== null, () => setOpenIndex(null));
   return /* @__PURE__ */ React.createElement("div", { className: "flex-1 overflow-y-auto px-5 pt-3 pb-6", dir: APP_DIR }, /* @__PURE__ */ React.createElement(
     "button",
     {
@@ -7158,6 +7330,7 @@ function SupportListScreen({ chats, loading, error, onOpen, onNew, onBack }) {
 function SupportInboxScreen({ chats, counts, tab, onTab, loading, error, onOpenChat, onBack, defaultMessage, onSaveDefault }) {
   const tabs = [["open", tr("\u0641\u0639\u0627\u0644")], ["closed", tr("\u0628\u0633\u062A\u0647\u200C\u0634\u062F\u0647")]];
   const [dmOpen, setDmOpen] = useState(false);
+  useBackStep(dmOpen, () => setDmOpen(false));
   const [dmText, setDmText] = useState(defaultMessage || "");
   const [dmBusy, setDmBusy] = useState(false);
   const [dmMsg, setDmMsg] = useState("");
@@ -7296,6 +7469,7 @@ function AdminUsersScreen({ authToken, onBack }) {
 }
 function InfoScreen({ title, items, paragraph, onBack, headerExtra }) {
   const [expandedItem, setExpandedItem] = useState(null);
+  useBackStep(Boolean(expandedItem), () => setExpandedItem(null));
   if (expandedItem) {
     return /* @__PURE__ */ React.createElement("div", { className: "flex-1 flex flex-col px-5 pt-3 pb-6", dir: APP_DIR }, /* @__PURE__ */ React.createElement(
       "button",
@@ -8237,6 +8411,10 @@ function ProgramsScreen({ onBack, isAdmin, authToken, plan, onSubscribe, initial
   const [cat, setCat] = useState(initC && canOpen(initC) ? initC : null);
   const [prog, setProg] = useState(null);
   const [playing, setPlaying] = useState(false);
+  useBackStep(Boolean(cat) && !solo, () => setCat(null));
+  useBackStep(Boolean(prog), () => setProg(null));
+  useBackStep(playing, () => setPlaying(false));
+  useBackStep(Boolean(lockedCat), () => setLockedCat(null));
   const gate = useTrainGate();
   const startProgram = () => gate.run(() => {
     apiFetchExerciseVideos().then((m) => {
@@ -8732,6 +8910,11 @@ function JourneyScreen({ onBack, authToken, isGuest, isAdmin, plan, accountId, o
   const [play, setPlay] = useState(null);
   const [reward, setReward] = useState(null);
   const [lockModal, setLockModal] = useState(false);
+  useBackStep(Boolean(sel), () => setSel(null));
+  useBackStep(Boolean(play), () => setPlay(null));
+  useBackStep(Boolean(runPreset), () => setRunPreset(null));
+  useBackStep(Boolean(reward), () => setReward(null));
+  useBackStep(lockModal, () => setLockModal(false));
   const [exVideos, setExVideos] = useState({});
   const stateRef = useRef({});
   stateRef.current = { cfg, done, res, blk };
@@ -8816,7 +8999,7 @@ function JourneyScreen({ onBack, authToken, isGuest, isAdmin, plan, accountId, o
     if (prog.mode === "list") return /* @__PURE__ */ React.createElement(ListWorkout, { program: prog, onExit: exit, exVideos, onComplete });
     return /* @__PURE__ */ React.createElement(ProgramPlayer, { title: prog.name, steps: pgBuildSteps(prog), onExit: exit, exVideos, onComplete });
   }
-  if (runPreset) return /* @__PURE__ */ React.createElement(RunScreen, { preset: runPreset, isAdmin, isPaid: plan === "silver" || plan === "gold", accountId, onSubscribe, onBack: () => setRunPreset(null) });
+  if (runPreset) return /* @__PURE__ */ React.createElement(RunScreen, { authToken, preset: runPreset, isAdmin, isPaid: plan === "silver" || plan === "gold", accountId, onSubscribe, onBack: () => setRunPreset(null) });
   if (sel) {
     const isGold = sel.kind === "gold";
     const day = dayOf(sel);
@@ -9578,6 +9761,7 @@ function BsBlocks({ blocks, color }) {
 function BoxingScienceScreen({ onBack }) {
   const topics = [...BS_TOPICS, ...BS_TOPICS_2];
   const [open, setOpen] = useState(null);
+  useBackStep(Boolean(open), () => setOpen(null));
   const back = (fn) => /* @__PURE__ */ React.createElement("button", { onClick: fn, style: { color: "#0B0B0D", ...BSF, background: "#DAD6CE" }, className: "text-sm rounded-lg px-3 py-1.5 font-bold inline-block mb-3" }, "\u203A \u0628\u0627\u0632\u06AF\u0634\u062A");
   if (open) {
     const t = topics.find((x) => x.id === open);
@@ -9869,6 +10053,9 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
   const [countDraft, setCountDraft] = useState(String(memberCount));
   const [inviteOpen, setInviteOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
+  useBackStep(editingCount, () => setEditingCount(false));
+  useBackStep(inviteOpen, () => setInviteOpen(false));
+  useBackStep(langOpen, () => setLangOpen(false));
   const [savingCount, setSavingCount] = useState(false);
   useEffect(() => {
     if (!editingCount) setCountDraft(String(memberCount));
@@ -10467,6 +10654,11 @@ function VideoPlayer({ src, onComplete, onTick, storageScope, subKey, subVersion
   const [interactionTick, setInteractionTick] = useState(0);
   const [dragRatio, setDragRatio] = useState(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  useBackStep(isFullscreen, () => toggleFullscreen());
+  useBackStep(speedMenuOpen || subMenuOpen, () => {
+    setSpeedMenuOpen(false);
+    setSubMenuOpen(false);
+  });
   const [flash, setFlash] = useState(null);
   const [resumeNote, setResumeNote] = useState("");
   const [poster, setPoster] = useState(() => videoPosterCache.get(src) || null);
@@ -11342,6 +11534,7 @@ function LessonScreen({ item, videoSrc, curriculumKey, isAdmin, authToken, accou
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
   const [editingTitle, setEditingTitle] = useState(false);
+  useBackStep(Boolean(editingTitle), () => setEditingTitle(false));
   const [titleDraft, setTitleDraft] = useState(item.t);
   const [savingTitle, setSavingTitle] = useState(false);
   const [subVersion, setSubVersion] = useState(0);
@@ -11760,6 +11953,7 @@ function CurriculumScreen({ title, items, onBack, onSelect, hasVideo, plan, onLo
   const isGoldChapter = ["fight", "fightb", "partner", "focus"].includes(curriculumKey);
   const hasAccess = isAdmin || (isGoldChapter ? plan === "gold" : plan === "silver");
   const [editingTitle, setEditingTitle] = useState(false);
+  useBackStep(Boolean(editingTitle), () => setEditingTitle(false));
   const [titleDraft, setTitleDraft] = useState(title);
   const [savingTitle, setSavingTitle] = useState(false);
   return /* @__PURE__ */ React.createElement("div", { className: "flex-1 overflow-y-auto px-4 pt-3 pb-6", dir: APP_DIR }, /* @__PURE__ */ React.createElement(
@@ -12182,6 +12376,7 @@ function PlanEditor({ planKey, initial, onSave, onReset, onClose }) {
 function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, authToken, isLoggedIn, onRequireLogin, onPlanConfirmed, chapterVisibility, chapterTitles, promoText, plans, isAdmin, onSavePromoText, onSavePlan, onResetPlan }) {
   const pl = mergePlans(plans);
   const [editingPlan, setEditingPlan] = useState(null);
+  useBackStep(Boolean(editingPlan), () => setEditingPlan(null));
   const chapterName = (key) => (chapterTitles == null ? void 0 : chapterTitles[key]) || DEFAULT_CHAPTER_TITLES[key];
   const silverChapterNames = ["basic", "advanced", "extra"].map(chapterName).join(tr("\u060C "));
   const goldChapterNames = ["fight", "fightb", "partner", "focus"].map(chapterName).join(tr("\u060C "));
@@ -12630,23 +12825,55 @@ function App() {
   }, [step]);
   const [reminder, setReminder] = useState({ enabled: false, time: "18:00" });
   const [remindersLoaded, setRemindersLoaded] = useState(false);
+  const navRef = useRef({ step, menuOpen });
+  const histRef = useRef([]);
+  const goingBackRef = useRef(false);
+  useEffect(() => {
+    const prev = navRef.current;
+    navRef.current = { step, menuOpen };
+    if (prev.step === step) return;
+    if (goingBackRef.current) {
+      goingBackRef.current = false;
+      if (step === "home") histRef.current = [];
+      return;
+    }
+    if (step === "home" || step === "signup" || step === "splash") {
+      histRef.current = [];
+      return;
+    }
+    const i = histRef.current.findIndex((h) => h.step === step);
+    if (i >= 0) histRef.current = histRef.current.slice(0, i);
+    else histRef.current.push(prev);
+  });
+  const lastEventRef = useRef(0);
   const backStateRef = useRef({ step, activeLesson, menuOpen, isAdmin: authUser == null ? void 0 : authUser.isAdmin, activeSupportIdentifier, coachChapter });
   backStateRef.current = { step, activeLesson, menuOpen, isAdmin: authUser == null ? void 0 : authUser.isAdmin, activeSupportIdentifier, coachChapter };
   useEffect(() => {
-    var _a2, _b2, _c, _d;
+    var _a2, _b2, _c, _d, _e, _f;
     const runBackAction = () => {
       var _a3, _b3, _c2, _d2;
+      if (Date.now() - lastEventRef.current < 250) return;
+      lastEventRef.current = Date.now();
       const { step: curStep, activeLesson: curLesson, menuOpen: curMenuOpen, isAdmin: curIsAdmin, activeSupportIdentifier: curSupportId } = backStateRef.current;
       if (curMenuOpen) {
         setMenuOpen(false);
+        return;
+      }
+      if (BACK_STACK.length) {
+        BACK_STACK[BACK_STACK.length - 1]();
         return;
       }
       if (curStep === "info-coach" && backStateRef.current.coachChapter) {
         setCoachChapter(null);
         return;
       }
-      if (curStep === "journey" && window.__runBack && window.__runBack()) return;
-      if (curStep === "drills" && typeof window.__drillsBack === "function" && window.__drillsBack()) return;
+      const prev = histRef.current.pop();
+      if (prev) {
+        goingBackRef.current = true;
+        setStep(prev.step);
+        if (prev.menuOpen) setMenuOpen(true);
+        return;
+      }
       const dest = getHardwareBackDestination(curStep, curLesson, curIsAdmin, curSupportId);
       if (dest.type === "step") {
         setStep(dest.step);
@@ -12678,10 +12905,32 @@ function App() {
     }).catch(() => {
     });
     document.addEventListener("backbutton", runBackAction, false);
+    const web = !((_f = (_e = window.Capacitor) == null ? void 0 : _e.isNativePlatform) == null ? void 0 : _f.call(_e));
+    let armed = false;
+    const arm = () => {
+      if (!armed) {
+        window.history.pushState({ nb: 1 }, "");
+        armed = true;
+      }
+    };
+    const onPop = () => {
+      armed = false;
+      const before = lastBackPressRef.current;
+      const wasExit = Date.now() - before < 2e3;
+      runBackAction();
+      if (wasExit && lastBackPressRef.current === before && !BACK_STACK.length && backStateRef.current.step === "home" && !backStateRef.current.menuOpen) window.history.back();
+      else arm();
+    };
+    if (web) {
+      document.addEventListener("pointerdown", arm, true);
+      window.addEventListener("popstate", onPop);
+    }
     return () => {
       cancelled = true;
       removeListener == null ? void 0 : removeListener();
       document.removeEventListener("backbutton", runBackAction, false);
+      document.removeEventListener("pointerdown", arm, true);
+      window.removeEventListener("popstate", onPop);
     };
   }, []);
   useEffect(() => {

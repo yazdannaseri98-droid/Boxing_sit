@@ -1626,8 +1626,22 @@ async function netReadyForTraining() {
   return ok && computeConnectivityState() === "ok";
 }
 
+// ---------- دکمه‌ی برگشت گوشی: هر لایه‌ی بازشده خودش یک پله ثبت می‌کنه ----------
+const BACK_STACK = [];
+function useBackStep(active, fn) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    if (!active) return;
+    const h = () => ref.current();
+    BACK_STACK.push(h);
+    return () => { const i = BACK_STACK.indexOf(h); if (i >= 0) BACK_STACK.splice(i, 1); };
+  }, [active]);
+}
+
 function useTrainGate() {
   const [status, setStatus] = useState(""); // "" | checking | fail
+  useBackStep(status !== "", () => setStatus(""));
   const busyRef = useRef(false);
   const aliveRef = useRef(true);
   useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
@@ -2083,6 +2097,7 @@ function PasswordAuthFlow({ deviceId, onSuccess, onUseLegacy, onGuest, initialPh
   const [error, setError] = useState("");
   const [errorCode, setErrorCode] = useState(null);
   const [conflict, setConflict] = useState(false);
+  useBackStep(mode !== "login", () => (stage === "phone" ? goMode("login") : setStage(stage === "password" ? "code" : "phone")));
   const [resendLeft, setResendLeft] = useState(0);
 
   const normalizedPhone = normalizeIranPhone(toLatinDigits(phone));
@@ -2882,6 +2897,8 @@ function ProfileScreen({ sessionsCount, badgeUnlocked, progressPercent, practice
   const reminderEnabled = Boolean(reminder?.enabled);
   const reminderDayWord = nextReminderDate(reminderTime).getDate() === new Date().getDate() ? tr("امروز") : tr("فردا");
   const [showTimePicker, setShowTimePicker] = useState(false);
+  useBackStep(isEditingName, () => setIsEditingName(false));
+  useBackStep(showTimePicker, () => setShowTimePicker(false));
   const [timeDraft, setTimeDraft] = useState(reminderTime);
 
   const handleSetReminder = async () => {
@@ -3747,6 +3764,7 @@ function TimerScreen({ onBack }) {
   const [cfg, setCfg] = useState(TIMER_DEFAULT);
   const [loaded, setLoaded] = useState(false);
   const [mode, setMode] = useState("idle"); // idle | running | paused | done
+  useBackStep(mode !== "idle", () => reset());
   const [elapsed, setElapsed] = useState(0);
   const modeRef = useRef("idle");
   const baseRef = useRef(0);
@@ -5269,6 +5287,7 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
   const [url, setUrl] = useState(null);
   const [msg, setMsg] = useState("");
   const [live, setLive] = useState(null); // { phase, combo, hit, left, restLeft }
+  useBackStep(Boolean(live), () => stop());
   const [music, setMusic] = useState(null);
   const [paused, setPaused] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -5602,6 +5621,7 @@ function ShockBoard({ on, hooks }) {
 function ShockScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
   const [cfg, setCfg] = useState({ mode: 0, level: 0, min: 2, sound: true, names: true, hooks: true, gaps: SH_MODES.map((m) => m.gap), rests: SH_MODES.map((m) => m.rest) });
   const [live, setLive] = useState(null);
+  useBackStep(Boolean(live), () => stop());
   const [music, setMusic] = useState(null);
   const [beepUrl, setBeepUrl] = useState(null);
   const [msg, setMsg] = useState("");
@@ -5809,7 +5829,6 @@ const RUN_TYPES = {
   sprint: { name: "اسپرینت", tip: "انفجاری و با تمام توان. حتماً کامل گرم کن.", plan: (lv) => runWrap(runRep([6, 8, 12][lv], runSeg("fast", 1 / 3), runSeg("walk", [2, 1.67, 1.33][lv]))) },
   hill: { name: "سربالایی", tip: "روی شیب تند بدو و آرام برگرد پایین. قدرت پا و ضربه.", plan: (lv) => runWrap(runRep([5, 7, 10][lv], runSeg("fast", 0.75), runSeg("walk", 1.5))) },
 };
-const RUN_ICON = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 70 70"><rect width="70" height="70" rx="14" fill="#120a0c" stroke="#D91E2B" stroke-width="3"/><g fill="none" stroke="#F3EEE6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M40 24l-8 15 11 8-4 13M32 39l-8 12H13M38 27l-12 2-5 9M40 27l8 9 10-1"/></g><circle cx="46" cy="14" r="6" fill="#FF4A57"/></svg>');
 const runKey = (id) => "run_history_v1_" + String(id || "guest");
 const runMeters = (a, b) => {
   const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) * r / 2), y = (b.lat - a.lat) * r;
@@ -5830,10 +5849,56 @@ function RunRoute({ pts }) {
   );
 }
 
-function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) {
-  const [cfg, setCfg] = useState({ type: preset?.type || "easy", lv: preset?.lv || 0, mins: {}, weight: 70, gps: true, sound: true });
+const runNative = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor : null);
+const runBG = () => { const c = runNative(); return c ? c.Plugins?.BackgroundGeolocation || c.registerPlugin?.("BackgroundGeolocation") : null; };
+const RUN_NOTE_IDS = Array.from({ length: 60 }, (_, i) => ({ id: 7100 + i }));
+// سابقه روی سرور: دویدن‌های جدید گوشی فرستاده می‌شن و لیست کامل برمی‌گرده
+async function apiSyncRuns(token, runs) {
+  if (DEMO_MODE || !token) return null;
+  try {
+    const res = await apiFetch(`${API_BASE_URL}/runs`, { method: "PUT", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ runs: runs.slice(0, 100) }) });
+    const data = await res.json().catch(() => ({}));
+    return res.ok && data.ok ? data.runs : null;
+  } catch { return null; }
+}
+function RunMap({ pts, height = 220, follow }) {
+  const el = useRef(null), M = useRef(null);
+  const ll = pts.map((p) => (Array.isArray(p) ? p : [p.lat, p.lng]));
+  useEffect(() => {
+    const L = window.L;
+    if (!L || !el.current) return;
+    const map = L.map(el.current, { zoomControl: false }).setView([32.4, 53.7], 5);
+    map.attributionControl.setPrefix(false);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+    M.current = { map, line: L.polyline([], { color: "#FF2D3D", weight: 6 }).addTo(map), dot: L.circleMarker([0, 0], { radius: 8, color: "#fff", weight: 3, fillColor: "#FF2D3D", fillOpacity: 1 }), n: 0 };
+    setTimeout(() => M.current && map.invalidateSize(), 100);
+    return () => { M.current = null; map.remove(); };
+  }, []);
+  useEffect(() => {
+    const m = M.current;
+    if (!m || !ll.length || m.n === ll.length) return;
+    m.line.setLatLngs(ll);
+    m.dot.setLatLng(ll[ll.length - 1]).addTo(m.map);
+    if (follow) m.map.setView(ll[ll.length - 1], 17, { animate: false }); else m.map.fitBounds(m.line.getBounds(), { padding: [20, 20], maxZoom: 17 });
+    m.n = ll.length;
+  });
+  if (!window.L) return <RunRoute pts={ll.map(([lat, lng]) => ({ lat, lng }))} />;
+  return <div ref={el} className="run-map" style={{ height, borderRadius: 16, flexShrink: 0 }} />;
+}
+const RunSplits = ({ splits }) => splits && splits.length ? (
+  <div className="text-xs">{splits.map((s, i) => <div key={i} className="flex justify-between" style={{ borderTop: "1px solid #2c2a31", padding: "3px 0" }}><span>کیلومتر {i + 1}</span><b dir="ltr" style={{ color: s === Math.min(...splits) ? "#39FF88" : "inherit" }}>{fmtMMSS(s)}</b></div>)}</div>
+) : null;
+
+function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe, preset }) {
+  const [cfg, setCfg] = useState({ type: preset?.type || "easy", lv: preset?.lv || 0, mins: {}, weight: 70, gps: true, sound: true, auto: false, goal: 15 });
+  const [resume, setResume] = useState(null);
+  const [pending, setPending] = useState(null);
+  const [open, setOpen] = useState(null);
   const [hist, setHist] = useState([]);
   const [live, setLive] = useState(null);
+  useBackStep(open !== null, () => setOpen(null));
+  // وسط دویدن: برگشت فقط «توقف» می‌کنه تا دویدن از دست نره؛ بعد از پایان، صفحه‌ی نتیجه بسته می‌شه
+  useBackStep(Boolean(live), () => { if (live.done) setLive(null); else if (live.lockScreen) setLive((x) => ({ ...x, lockScreen: false })); else if (!live.paused) pause(true); });
   const R = useRef(null);
   const F = { fontFamily: "Vazirmatn, sans-serif" };
   const locked = !isAdmin && !isPaid;
@@ -5843,18 +5908,47 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
   const planSec = plan.reduce((a, x) => a + x.s, 0);
   const update = (patch) => { const n = { ...cfg, ...patch }; setCfg(n); AppStorage.set("run-cfg", JSON.stringify({ ...n, type: preset ? undefined : n.type })); };
 
+  // اعلان زمان‌بندی‌شده: تغییر سرعت حتی با صفحه‌ی خاموش خبر داده می‌شه
+  const notes = async (r) => {
+    const LN = runNative()?.Plugins?.LocalNotifications;
+    if (!LN) return;
+    try {
+      await LN.cancel({ notifications: RUN_NOTE_IDS });
+      if (!r || !plan.length) return;
+      let t = 0;
+      const list = [];
+      plan.forEach((x, i) => {
+        t += x.s;
+        const wait = t - r.ms / 1000 + Math.max(0, r.count);
+        if (wait > 1 && i < RUN_NOTE_IDS.length) list.push({ id: 7100 + i, title: "دویدن", body: plan[i + 1] ? RUN_KIND[plan[i + 1].k][0] : "برنامه تمام شد", schedule: { at: new Date(Date.now() + wait * 1000), allowWhileIdle: true } });
+      });
+      if (list.length) await LN.schedule({ notifications: list });
+    } catch {}
+  };
   const release = () => {
     const r = R.current;
     if (!r) return;
     clearInterval(r.timer);
     if (r.watch != null) navigator.geolocation.clearWatch(r.watch);
+    if (r.bgId) r.bgId.then((id) => runBG().removeWatcher({ id })).catch(() => {});
+    notes(null);
     try { r.ctx && r.ctx.close(); window.Capacitor?.Plugins?.KeepAwake?.allowSleep?.(); r.lock?.release?.(); } catch {}
     R.current = null;
   };
   useEffect(() => {
     let alive = true;
     AppStorage.get("run-cfg").then((v) => { try { if (alive && v) { const o = JSON.parse(v); setCfg((c) => ({ ...c, ...o, type: preset?.type || o.type || c.type, lv: preset ? preset.lv : o.lv })); } } catch {} });
-    AppStorage.get(runKey(accountId)).then((v) => { try { if (alive && v) setHist(JSON.parse(v)); } catch {} });
+    AppStorage.get(runKey(accountId)).then(async (v) => {
+      let local = [];
+      try { local = v ? JSON.parse(v) : []; } catch {}
+      if (alive) setHist(local);
+      const remote = await apiSyncRuns(authToken, local);
+      if (!alive || !remote) return;
+      const all = new Map([...remote, ...local].map((h) => [h.t, h]));
+      const merged = [...all.values()].sort((a, b) => b.t - a.t).slice(0, 200);
+      setHist(merged); AppStorage.set(runKey(accountId), JSON.stringify(merged));
+    });
+    AppStorage.get("run-active").then((v) => { try { const o = v && JSON.parse(v); if (alive && o && Date.now() - o.at < 6 * 36e5) setResume(o); } catch {} });
     window.__runBack = () => !!R.current; // وسط دویدن، دکمه‌ی بازگشت گوشی تمرین رو نمی‌بنده
     return () => { alive = false; window.__runBack = null; release(); };
   }, []);
@@ -5878,6 +5972,7 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
     const r = R.current;
     if (!r) return;
     r.gpsState = coords.accuracy <= 30 ? "ok" : "weak";
+    setTimeout(tick, 0); // در پس‌زمینه تایمر کند می‌شه؛ هر موقعیت جدید هم ساعت رو جلو می‌بره
     if (r.paused || coords.accuracy > 30) return;
     const p = { lat: coords.latitude, lng: coords.longitude, t: timestamp };
     if (!r.last) { r.last = p; r.pts = [...r.pts, p]; return; }
@@ -5885,6 +5980,7 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
     if (d < Math.max(4, coords.accuracy * 0.35)) return; // لرزش GPS
     if (dt > 0 && d / dt > 11) { r.last = p; return; } // پرش غیرواقعی
     r.m += d; r.kcal += (d / 1000) * cfg.weight * (d / dt > 2.2 ? 1.0 : 0.6);
+    r.moveAt = Date.now(); r.auto = false;
     r.last = p; r.pts = [...r.pts, p];
   };
   const tick = () => {
@@ -5900,6 +5996,8 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
       if (c === 0) { tone(1400, 2); r.last = null; }
       view({ count: c }); return;
     }
+    if (cfg.auto && cfg.gps && plan.length <= 1 && r.gpsState === "ok" && now - r.moveAt > 10000) r.auto = true;
+    if (r.auto) { view({ auto: true }); return; }
     r.ms += dt;
     const sec = r.ms / 1000, s = segAt(sec);
     const kind = plan[s.i]?.k || "run";
@@ -5909,28 +6007,45 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
       const w = Math.ceil(s.left);
       if (w <= 3 && w > 0 && w !== r.warned) { r.warned = w; tone(900); }
     }
-    if (Math.floor(r.m / 1000) > r.km) { r.km = Math.floor(r.m / 1000); tone(1100, 2); }
-    view({ count: 0, si: s.i, left: s.left });
+    while (r.m >= (r.km + 1) * 1000) { r.km++; r.splits = [...r.splits, Math.round((r.ms - r.kmMs) / 1000)]; r.kmMs = r.ms; tone(1100, 2); }
+    if (now - r.saved > 5000) { // اگه اپ بسته شد، دویدن از دست نمی‌ره
+      r.saved = now;
+      const { ms, m, kcal, km, kmMs, splits, pts, seg } = r;
+      AppStorage.set("run-active", JSON.stringify({ at: now, type: cfg.type, lv: cfg.lv, min: minutes, ms, m, kcal, km, kmMs, splits, seg, pts: pts.slice(-600) }));
+    }
+    view({ count: 0, auto: false, si: s.i, left: s.left, splits: r.splits });
   };
-  const start = () => {
+  const start = (from) => {
     if (locked) { onSubscribe && onSubscribe(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     const ctx = new AC(); ctx.resume();
-    R.current = { ctx, ms: 0, m: 0, kcal: 0, km: 0, pts: [], last: null, seg: 0, count: 5, stamp: Date.now(), paused: false, gpsState: cfg.gps ? "wait" : "off" };
-    if (cfg.gps) {
+    R.current = { ctx, ms: 0, m: 0, kcal: 0, km: 0, pts: [], last: null, seg: 0, count: 5, stamp: Date.now(), paused: false, gpsState: cfg.gps ? "wait" : "off", splits: [], kmMs: 0, saved: 0, moveAt: Date.now() + 5000 };
+    if (from?.ms) { const { ms, m, kcal, km, kmMs, splits, pts, seg } = from; Object.assign(R.current, { ms, m, kcal, km, kmMs, splits, pts, seg }); }
+    setResume(null);
+    const BG = cfg.gps && runBG();
+    if (BG) {
+      runNative().Plugins?.LocalNotifications?.requestPermissions?.();
+      R.current.bgId = Promise.resolve(BG.addWatcher({ backgroundTitle: "دویدن در حال ثبت است", backgroundMessage: "برای توقف، به برنامه برگرد", requestPermissions: true, stale: false, distanceFilter: 3 }, (l, e) => {
+        if (l) onPos({ coords: l, timestamp: l.time });
+        else if (e && R.current) R.current.gpsState = "denied";
+      }));
+    } else if (cfg.gps) {
       if (!navigator.geolocation) R.current.gpsState = "denied";
       else R.current.watch = navigator.geolocation.watchPosition(onPos, (e) => { if (R.current) R.current.gpsState = e.code === 1 ? "denied" : "weak"; }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
     }
     try { window.Capacitor?.Plugins?.KeepAwake?.keepAwake?.(); navigator.wakeLock?.request("screen").then((l) => { if (R.current) R.current.lock = l; }).catch(() => {}); } catch {}
     setLive({ sec: 0, m: 0, kcal: 0, pts: [], count: 5, gps: R.current.gpsState, si: 0, left: plan[0]?.s || 0 });
+    notes(R.current);
     R.current.timer = setInterval(tick, 250);
   };
-  const pause = (v) => { const r = R.current; if (!r) return; r.paused = v; r.stamp = Date.now(); r.last = null; setLive((x) => ({ ...x, paused: v })); };
+  useEffect(() => { if (pending) { setPending(null); start(pending); } }, [pending]);
+  const pause = (v) => { const r = R.current; if (!r) return; r.paused = v; r.stamp = Date.now(); r.moveAt = Date.now() + 5000; r.auto = false; r.last = null; notes(v ? null : r); setLive((x) => ({ ...x, paused: v })); };
   const finish = () => {
     const r = R.current;
-    const item = { t: Date.now(), type: cfg.type, sec: Math.round(r.ms / 1000), m: Math.round(r.m), kcal: Math.round(r.kcal), tag: preset?.tag };
+    const item = { t: Date.now(), type: cfg.type, sec: Math.round(r.ms / 1000), m: Math.round(r.m), kcal: Math.round(r.kcal), tag: preset?.tag, splits: r.splits, pts: r.pts.filter((_, i) => i % Math.ceil(r.pts.length / 150 || 1) === 0).map((p) => [+p.lat.toFixed(5), +p.lng.toFixed(5)]) };
+    AppStorage.set("run-active", "");
     const saved = item.sec >= 60;
-    if (saved) { const next = [item, ...hist].slice(0, 200); setHist(next); AppStorage.set(runKey(accountId), JSON.stringify(next)); }
+    if (saved) { const next = [item, ...hist].slice(0, 200); setHist(next); AppStorage.set(runKey(accountId), JSON.stringify(next)); apiSyncRuns(authToken, [item]); }
     release();
     setLive((x) => ({ ...x, ...item, done: true, saved }));
   };
@@ -5945,7 +6060,7 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
     const big = { flex: 1, borderRadius: 16, padding: "15px 0", fontWeight: 900, fontSize: 16, userSelect: "none" };
     const GPS = { ok: ["GPS آماده", "#12914A"], wait: ["در حال پیدا کردن GPS…", "#F5A524"], weak: ["GPS ضعیف؛ برو فضای باز", "#F5A524"], denied: ["اجازه‌ی موقعیت داده نشده", "#D91E2B"], off: ["بدون GPS", "#8A8790"] }[live.gps];
     return (
-      <div dir={APP_DIR} data-testid="run-live" style={{ ...F, position: "fixed", inset: 0, zIndex: 9999, background: live.lockScreen ? "#000" : "#fff", color: live.lockScreen ? "#F3EEE6" : "#0B0B0D", display: "flex", flexDirection: "column", gap: 12, padding: "14px 18px calc(18px + env(safe-area-inset-bottom))", overflowY: "auto" }}>
+      <div dir={APP_DIR} data-testid="run-live" style={{ ...F, position: "fixed", inset: 0, zIndex: 9999, background: live.lockScreen ? "#000" : "#0B0B0D", color: "#F3EEE6", display: "flex", flexDirection: "column", gap: 12, padding: "14px 18px calc(18px + env(safe-area-inset-bottom))", overflowY: "auto" }}>
         <div className="flex justify-between items-center text-xs font-black"><span style={{ color: GPS[1] }}>● {GPS[0]}</span><span>{T.name}</span></div>
         {K && !live.done && (
           <div className="text-center rounded-2xl py-2" style={{ background: K[1], color: "#fff" }}>
@@ -5961,7 +6076,10 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
           <div className="text-sm font-black" style={{ color: "#D91E2B" }}>کیلومتر</div>
         </div>
         <div className="flex">{stat("زمان", runTime(live.sec))}{stat("دقیقه/کیلومتر", runPace(live.sec, live.m))}{stat("کالری", Math.round(live.kcal))}</div>
-        {!live.lockScreen && <RunRoute pts={live.pts} />}
+        {live.auto && <div className="text-center font-black" style={{ color: "#F5A524" }}>توقف خودکار؛ حرکت کن تا ادامه پیدا کند</div>}
+        {!live.lockScreen && <RunMap key={live.done ? "sum" : "live"} pts={live.pts} follow={!live.done} height={live.done ? 260 : 210} />}
+        {!live.lockScreen && <RunSplits splits={live.done ? live.splits : live.splits?.slice(-2)} />}
+        {live.done && live.saved && <button onClick={() => { const text = `دویدن من: ${(live.m / 1000).toFixed(2)} کیلومتر در ${runTime(live.sec)} (${runPace(live.sec, live.m)} دقیقه/کیلومتر) — Naseri Boxing`; const S = runNative()?.Plugins?.Share; (S ? S.share({ text }) : navigator.share ? navigator.share({ text }) : navigator.clipboard?.writeText(text))?.catch?.(() => {}); }} style={{ ...big, flex: "none", border: "2px solid #444" }}>اشتراک‌گذاری نتیجه</button>}
         <div className="flex-1" />
         {live.done ? (
           <button onClick={() => setLive(null)} style={{ ...big, flex: "none", background: "#D91E2B", color: "#fff" }}>بازگشت</button>
@@ -5969,10 +6087,10 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
           <button onDoubleClick={() => setLive((x) => ({ ...x, lockScreen: false }))} style={{ ...big, flex: "none", border: "2px solid #444" }}>🔒 دو بار بزن تا باز شود</button>
         ) : (
           <>
-            <button onClick={() => setLive((x) => ({ ...x, lockScreen: true }))} style={{ ...big, flex: "none", border: "2px solid #E3E1DC" }}>🔒 قفل صفحه (برای جیب و بازوبند)</button>
+            <button onClick={() => setLive((x) => ({ ...x, lockScreen: true }))} style={{ ...big, flex: "none", border: "2px solid #333" }}>🔒 قفل صفحه (برای جیب و بازوبند)</button>
             <div className="flex gap-3">
               <button onClick={() => pause(!live.paused)} style={{ ...big, background: "#D91E2B", color: "#fff" }}>{live.paused ? "ادامه" : "❚❚ توقف"}</button>
-              {live.paused && <button onClick={finish} style={{ ...big, background: "#0B0B0D", color: "#fff" }}>■ پایان و ذخیره</button>}
+              {live.paused && <button onClick={finish} style={{ ...big, background: "#F3EEE6", color: "#0B0B0D" }}>■ پایان و ذخیره</button>}
             </div>
           </>
         )}
@@ -5986,6 +6104,15 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
     <div className="flex-1 overflow-y-auto px-5 pt-3 pb-8 flex flex-col gap-3 [&>*]:shrink-0" dir={APP_DIR} style={{ ...F, color: "#F3EEE6" }}>
       <div className="flex items-center justify-between"><button onClick={onBack} style={small}>{tr("› بازگشت")}</button><h1 className="text-lg font-black">{tr("دویدن")}</h1></div>
       {locked && <div style={{ ...card, border: "1px solid #F5C84B", color: "#F5C84B" }} className="text-sm font-bold">🔒 این بخش مخصوص کاربران دارای اشتراک است.</div>}
+      {resume && !locked && <button onClick={() => { update({ type: resume.type, lv: resume.lv, mins: { ...cfg.mins, [resume.type]: resume.min } }); setPending(resume); }} style={{ ...chip(true), padding: 14 }}>ادامه‌ی دویدن نیمه‌کاره ({(resume.m / 1000).toFixed(2)} کیلومتر)</button>}
+      <div style={card}>
+        <div className="flex justify-between text-xs font-black mb-1"><span>هدف هفته</span><span dir="ltr">{(sum(week, "m") / 1000).toFixed(1)} / {cfg.goal} km</span></div>
+        <div style={{ height: 10, borderRadius: 5, background: "#2c2a31", overflow: "hidden" }}><div style={{ height: "100%", width: `${Math.min(100, sum(week, "m") / (cfg.goal * 10))}%`, background: "linear-gradient(90deg,#D91E2B,#FF7A45)" }} /></div>
+        <div className="flex items-end gap-1 mt-3" dir="ltr" style={{ height: 56 }}>
+          {[7, 6, 5, 4, 3, 2, 1, 0].map((w) => { const km = (n) => sum(hist.filter((h) => Math.floor((Date.now() - h.t) / (7 * 864e5)) === n), "m"); const top = Math.max(1, ...[0, 1, 2, 3, 4, 5, 6, 7].map(km)); return <div key={w} className="flex-1 rounded-t" style={{ height: `${Math.max(4, (km(w) / top) * 100)}%`, background: w ? "#55535a" : "#D91E2B" }} />; })}
+        </div>
+        <div className="text-[10px] text-center" style={{ color: "#8A8790" }}>۸ هفته‌ی اخیر</div>
+      </div>
       <div style={card} className="flex">{stat("کیلومتر این هفته", (sum(week, "m") / 1000).toFixed(1))}{stat("دقیقه", Math.round(sum(week, "sec") / 60))}{stat("کالری", sum(week, "kcal"))}</div>
       <div className="grid grid-cols-3 gap-2">{Object.entries(RUN_TYPES).map(([k, x]) => <button key={k} data-testid={"run-" + k} onClick={() => update({ type: k })} style={chip(cfg.type === k)}>{x.name}</button>)}</div>
       <div style={card} className="text-sm leading-7">{T.tip}{planSec > 0 && <div style={{ color: "#F5C84B" }}>مدت کل: {Math.round(planSec / 60)} دقیقه{plan.length > 1 ? ` • ${plan.length} بخش` : ""}</div>}</div>
@@ -5993,13 +6120,20 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, onSubscribe, preset }) 
       {T.min && <TimerStepper label="مدت دویدن (دقیقه)" value={minutes} min={10} max={120} step={5} onChange={(v) => update({ mins: { ...cfg.mins, [cfg.type]: v } })} />}
       <TimerStepper label="وزن تو (کیلو)" value={cfg.weight} min={35} max={160} step={1} onChange={(v) => update({ weight: v })} />
       <TimerToggle label="GPS (روی تردمیل خاموش کن)" on={cfg.gps} onClick={() => update({ gps: !cfg.gps })} />
+      <TimerStepper label="هدف هفتگی (کیلومتر)" value={cfg.goal} min={5} max={150} step={5} onChange={(v) => update({ goal: v })} />
+      <TimerToggle label="توقف خودکار (دوی آزاد و آرام)" on={cfg.auto} onClick={() => update({ auto: !cfg.auto })} />
       <TimerToggle label="بوق و لرزش" on={cfg.sound} onClick={() => update({ sound: !cfg.sound })} />
-      <button onClick={start} className="w-full py-4 text-lg" style={{ ...F, background: "#D91E2B", color: "#fff", borderRadius: 16, fontWeight: 900 }}>{locked ? "🔒 خرید اشتراک" : "▶ شروع دویدن"}</button>
-      <div className="text-[11px] leading-5" style={{ color: "#CFC9BF" }}>هنگام دویدن برنامه را باز و صفحه را روشن نگه دار (از «قفل صفحه» استفاده کن). اگر درد قفسه‌ی سینه، سرگیجه یا تنگی نفس غیرعادی داشتی، بایست.</div>
+      <button onClick={() => start()} className="w-full py-4 text-lg" style={{ ...F, background: "#D91E2B", color: "#fff", borderRadius: 16, fontWeight: 900 }}>{locked ? "🔒 خرید اشتراک" : "▶ شروع دویدن"}</button>
+      <div className="text-[11px] leading-5" style={{ color: "#CFC9BF" }}>در اپ اندروید با صفحه‌ی خاموش هم ثبت ادامه دارد؛ اعلان موقعیت و اجازه‌ی اعلان‌ها را تأیید کن و صرفه‌جویی باتری را برای این برنامه خاموش کن. در نسخه‌ی وب صفحه باید روشن بماند. اگر درد قفسه‌ی سینه، سرگیجه یا تنگی نفس غیرعادی داشتی، بایست.</div>
       {!locked && hist.length > 0 && (
         <div style={card} className="text-xs leading-6">
           {paced.length > 0 && <div className="font-black mb-1" style={{ color: "#F5C84B" }}>رکورد: {(Math.max(...paced.map((h) => h.m)) / 1000).toFixed(2)} کیلومتر • بهترین سرعت {paced.map((h) => runPace(h.sec, h.m)).sort()[0]}</div>}
-          {hist.slice(0, 8).map((h) => <div key={h.t} className="flex justify-between gap-2" style={{ borderTop: "1px solid #2c2a31" }}><span>{new Date(h.t).toLocaleDateString("fa-IR")} {RUN_TYPES[h.type]?.name}</span><span dir="ltr">{(h.m / 1000).toFixed(2)}km · {runTime(h.sec)}</span></div>)}
+          {hist.slice(0, 15).map((h) => (
+            <div key={h.t} style={{ borderTop: "1px solid #2c2a31" }}>
+              <button onClick={() => setOpen(open === h.t ? null : h.t)} className="w-full flex justify-between gap-2 py-1"><span>{new Date(h.t).toLocaleDateString("fa-IR")} {RUN_TYPES[h.type]?.name}</span><span dir="ltr">{(h.m / 1000).toFixed(2)}km · {runTime(h.sec)}</span></button>
+              {open === h.t && <div className="flex flex-col gap-2 pb-2">{h.pts?.length > 1 && <RunMap pts={h.pts} height={180} />}<div>سرعت {runPace(h.sec, h.m)} • {h.kcal} کالری</div><RunSplits splits={h.splits} /></div>}
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -6021,6 +6155,9 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, accountId, onS
   const [view, setView] = useState("menu"); // menu | cond | hub | guard | punch | move | mix
   const [cfg, setCfg] = useState(DR_DEFAULT_CFG);
   const [run, setRun] = useState(null); // { section, lv, min, audio }
+  useBackStep(view !== "menu", () => setView("menu"));
+  useBackStep(["guard", "punch", "move", "mix"].includes(view), () => setView("hub"));
+  useBackStep(Boolean(run), () => exitRun());
   const gate = useTrainGate();
   const [loaded, setLoaded] = useState(false);
   const [audioMap, setAudioMap] = useState(null); // فایل‌های صوتی آپلودشده‌ی ادمین
@@ -6325,7 +6462,7 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, accountId, onS
           { key: "callout", ice: true, label: tr("کال‌اوت بوکس"), img: "assets/sc-drills.webp?v=37", onClick: () => setView("hub") },
           { key: "rhythm", ice: true, label: tr("شدو ریتمیک"), img: "assets/sc-rhythm.webp?v=43", onClick: () => setView("rhythm") },
           { key: "shock", ice: true, label: tr("تقویت شوک ضربات"), img: "assets/sc-shock.webp?v=46", onClick: () => setView("shock") },
-          { key: "run", ice: true, locked: !isAdmin && !isPaid, label: tr("دویدن"), img: RUN_ICON, onClick: () => setView("run") },
+          { key: "run", ice: true, locked: !isAdmin && !isPaid, label: tr("دویدن"), img: "assets/sc-run.webp?v=48", onClick: () => setView("run") },
         ]} />
       </div>
     );
@@ -6334,7 +6471,7 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, accountId, onS
     return <RhythmScreen isAdmin={isAdmin} authToken={authToken} isPaid={isPaid} onSubscribe={onSubscribe} onBack={() => setView("menu")} />;
   }
   if (view === "run") {
-    return <RunScreen isAdmin={isAdmin} isPaid={isPaid} accountId={accountId} onSubscribe={onSubscribe} onBack={() => setView("menu")} />;
+    return <RunScreen authToken={authToken} isAdmin={isAdmin} isPaid={isPaid} accountId={accountId} onSubscribe={onSubscribe} onBack={() => setView("menu")} />;
   }
   if (view === "shock") {
     return <ShockScreen isAdmin={isAdmin} authToken={authToken} isPaid={isPaid} onSubscribe={onSubscribe} onBack={() => setView("menu")} />;
@@ -7706,6 +7843,7 @@ function ContentEditor({ kind, title, initial, onSave, onReset, onCancel }) {
 function EditableContent({ kind, title, items, paragraph, isAdmin, onSave, onReset, onBack }) {
   const h = React.createElement;
   const [editing, setEditing] = useState(false);
+  useBackStep(editing, () => setEditing(false));
   if (editing) {
     return h(ContentEditor, {
       kind,
@@ -7734,6 +7872,7 @@ function EditableContent({ kind, title, items, paragraph, isAdmin, onSave, onRes
 
 function AccordionScreen({ title, items, onBack, headerExtra }) {
   const [openIndex, setOpenIndex] = useState(null);
+  useBackStep(openIndex !== null, () => setOpenIndex(null));
 
   return (
     <div className="flex-1 overflow-y-auto px-5 pt-3 pb-6" dir={APP_DIR}>
@@ -8184,6 +8323,7 @@ function SupportInboxScreen({ chats, counts, tab, onTab, loading, error, onOpenC
   const tabs = [["open", tr("فعال")], ["closed", tr("بسته‌شده")]];
   // ویرایش «پیام پیش‌فرض پشتیبانی» (فقط ادمین؛ این صفحه فقط برای ادمینه)
   const [dmOpen, setDmOpen] = useState(false);
+  useBackStep(dmOpen, () => setDmOpen(false));
   const [dmText, setDmText] = useState(defaultMessage || "");
   const [dmBusy, setDmBusy] = useState(false);
   const [dmMsg, setDmMsg] = useState("");
@@ -8396,6 +8536,7 @@ function AdminUsersScreen({ authToken, onBack }) {
 }
 function InfoScreen({ title, items, paragraph, onBack, headerExtra }) {
   const [expandedItem, setExpandedItem] = useState(null);
+  useBackStep(Boolean(expandedItem), () => setExpandedItem(null));
 
   if (expandedItem) {
     return (
@@ -9069,6 +9210,10 @@ function ProgramsScreen({ onBack, isAdmin, authToken, plan, onSubscribe, initial
   const [cat, setCat] = useState(initC && canOpen(initC) ? initC : null);
   const [prog, setProg] = useState(null);
   const [playing, setPlaying] = useState(false);
+  useBackStep(Boolean(cat) && !solo, () => setCat(null));
+  useBackStep(Boolean(prog), () => setProg(null));
+  useBackStep(playing, () => setPlaying(false));
+  useBackStep(Boolean(lockedCat), () => setLockedCat(null));
   const gate = useTrainGate();
   const startProgram = () => gate.run(() => {
     apiFetchExerciseVideos().then((m) => { if (m) setExVideos(m); }); // اگه قبلاً به‌خاطر نت ضعیف نیومده بودن
@@ -9674,6 +9819,11 @@ function JourneyScreen({ onBack, authToken, isGuest, isAdmin, plan, accountId, o
   const [play, setPlay] = useState(null);
   const [reward, setReward] = useState(null);
   const [lockModal, setLockModal] = useState(false);
+  useBackStep(Boolean(sel), () => setSel(null));
+  useBackStep(Boolean(play), () => setPlay(null));
+  useBackStep(Boolean(runPreset), () => setRunPreset(null));
+  useBackStep(Boolean(reward), () => setReward(null));
+  useBackStep(lockModal, () => setLockModal(false));
   const [exVideos, setExVideos] = useState({});
   const stateRef = useRef({});
   stateRef.current = { cfg, done, res, blk };
@@ -9738,7 +9888,7 @@ function JourneyScreen({ onBack, authToken, isGuest, isAdmin, plan, accountId, o
     return <ProgramPlayer title={prog.name} steps={pgBuildSteps(prog)} onExit={exit} exVideos={exVideos} onComplete={onComplete} />;
   }
 
-  if (runPreset) return <RunScreen preset={runPreset} isAdmin={isAdmin} isPaid={plan === "silver" || plan === "gold"} accountId={accountId} onSubscribe={onSubscribe} onBack={() => setRunPreset(null)} />;
+  if (runPreset) return <RunScreen authToken={authToken} preset={runPreset} isAdmin={isAdmin} isPaid={plan === "silver" || plan === "gold"} accountId={accountId} onSubscribe={onSubscribe} onBack={() => setRunPreset(null)} />;
 
   if (sel) {
     const isGold = sel.kind === "gold";
@@ -10668,6 +10818,7 @@ function BsBlocks({ blocks, color }) {
 function BoxingScienceScreen({ onBack }) {
   const topics = [...BS_TOPICS, ...BS_TOPICS_2];
   const [open, setOpen] = useState(null);
+  useBackStep(Boolean(open), () => setOpen(null));
   const back = (fn) => (<button onClick={fn} style={{ color: "#0B0B0D", ...BSF, background: "#DAD6CE" }} className="text-sm rounded-lg px-3 py-1.5 font-bold inline-block mb-3">{"› بازگشت"}</button>);
   if (open) {
     const t = topics.find((x) => x.id === open);
@@ -11008,6 +11159,9 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
   const [countDraft, setCountDraft] = useState(String(memberCount));
   const [inviteOpen, setInviteOpen] = useState(false); // انتخاب نوع لینک دعوت
   const [langOpen, setLangOpen] = useState(false); // پنجره‌ی انتخاب زبان
+  useBackStep(editingCount, () => setEditingCount(false));
+  useBackStep(inviteOpen, () => setInviteOpen(false));
+  useBackStep(langOpen, () => setLangOpen(false));
   const [savingCount, setSavingCount] = useState(false);
 
   useEffect(() => {
@@ -11855,6 +12009,8 @@ function VideoPlayer({ src, onComplete, onTick, storageScope, subKey, subVersion
   const [interactionTick, setInteractionTick] = useState(0);
   const [dragRatio, setDragRatio] = useState(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  useBackStep(isFullscreen, () => toggleFullscreen());
+  useBackStep(speedMenuOpen || subMenuOpen, () => { setSpeedMenuOpen(false); setSubMenuOpen(false); });
   const [flash, setFlash] = useState(null); // { side: "back" | "fwd", total }
   const [resumeNote, setResumeNote] = useState("");
   const [poster, setPoster] = useState(() => videoPosterCache.get(src) || null);
@@ -12829,6 +12985,7 @@ function LessonScreen({ item, videoSrc, curriculumKey, isAdmin, authToken, accou
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
   const [editingTitle, setEditingTitle] = useState(false);
+  useBackStep(Boolean(editingTitle), () => setEditingTitle(false));
   const [titleDraft, setTitleDraft] = useState(item.t);
   const [savingTitle, setSavingTitle] = useState(false);
   const [subVersion, setSubVersion] = useState(0);
@@ -13307,6 +13464,7 @@ function CurriculumScreen({ title, items, onBack, onSelect, hasVideo, plan, onLo
   // ادمین خودش همیشه به همه‌ی فصل‌ها دسترسی داره، نیازی به خرید اشتراک نداره
   const hasAccess = isAdmin || (isGoldChapter ? plan === "gold" : plan === "silver");
   const [editingTitle, setEditingTitle] = useState(false);
+  useBackStep(Boolean(editingTitle), () => setEditingTitle(false));
   const [titleDraft, setTitleDraft] = useState(title);
   const [savingTitle, setSavingTitle] = useState(false);
 
@@ -13877,6 +14035,7 @@ function PlanEditor({ planKey, initial, onSave, onReset, onClose }) {
 function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, authToken, isLoggedIn, onRequireLogin, onPlanConfirmed, chapterVisibility, chapterTitles, promoText, plans, isAdmin, onSavePromoText, onSavePlan, onResetPlan }) {
   const pl = mergePlans(plans);
   const [editingPlan, setEditingPlan] = useState(null); // یکی از PLAN_KEYS یا null
+  useBackStep(Boolean(editingPlan), () => setEditingPlan(null));
   // اسم فصل‌ها همون اسمیه که ادمین توی صفحه‌ی اصلی گذاشته (با تغییرش، این‌جا هم خودکار عوض می‌شه)
   const chapterName = (key) => chapterTitles?.[key] || DEFAULT_CHAPTER_TITLES[key];
   const silverChapterNames = ["basic", "advanced", "extra"].map(chapterName).join(tr("، "));
@@ -14443,22 +14602,50 @@ function App() {
   // دکمه‌ی برگشت فیزیکی/اشاره‌ای گوشی: توی هر صفحه یه قدم برمی‌گرده عقب،
   // فقط توی صفحه‌ی اصلی دوبار پشت‌سرهم زدنش باعث خروج کامل از اپ می‌شه.
   // از ref استفاده می‌کنیم تا فقط یه‌بار (موقع باز شدن اپ) لیسنر ثبت بشه، نه هر بار عوض شدن صفحه.
+  // مسیر طی‌شده: برگشت گوشی همون صفحه‌ی قبلی رو می‌آره
+  const navRef = useRef({ step, menuOpen });
+  const histRef = useRef([]);
+  const goingBackRef = useRef(false);
+  useEffect(() => {
+    const prev = navRef.current;
+    navRef.current = { step, menuOpen };
+    if (prev.step === step) return;
+    if (goingBackRef.current) { goingBackRef.current = false; if (step === "home") histRef.current = []; return; }
+    if (step === "home" || step === "signup" || step === "splash") { histRef.current = []; return; }
+    const i = histRef.current.findIndex((h) => h.step === step);
+    if (i >= 0) histRef.current = histRef.current.slice(0, i);
+    else histRef.current.push(prev);
+  });
+  const lastEventRef = useRef(0);
+
   const backStateRef = useRef({ step, activeLesson, menuOpen, isAdmin: authUser?.isAdmin, activeSupportIdentifier, coachChapter });
   backStateRef.current = { step, activeLesson, menuOpen, isAdmin: authUser?.isAdmin, activeSupportIdentifier, coachChapter };
 
   useEffect(() => {
     const runBackAction = () => {
+      // اندروید برای هر بار فشردن دو رویداد می‌فرسته؛ دومی رو نادیده بگیر
+      if (Date.now() - lastEventRef.current < 250) return;
+      lastEventRef.current = Date.now();
       const { step: curStep, activeLesson: curLesson, menuOpen: curMenuOpen, isAdmin: curIsAdmin, activeSupportIdentifier: curSupportId } = backStateRef.current;
       if (curMenuOpen) {
         setMenuOpen(false);
+        return;
+      }
+      if (BACK_STACK.length) {
+        BACK_STACK[BACK_STACK.length - 1]();
         return;
       }
       if (curStep === "info-coach" && backStateRef.current.coachChapter) {
         setCoachChapter(null);
         return;
       }
-      if (curStep === "journey" && window.__runBack && window.__runBack()) return;
-      if (curStep === "drills" && typeof window.__drillsBack === "function" && window.__drillsBack()) return;
+      const prev = histRef.current.pop();
+      if (prev) {
+        goingBackRef.current = true;
+        setStep(prev.step);
+        if (prev.menuOpen) setMenuOpen(true);
+        return;
+      }
       const dest = getHardwareBackDestination(curStep, curLesson, curIsAdmin, curSupportId);
       if (dest.type === "step") {
         setStep(dest.step);
@@ -14494,10 +14681,25 @@ function App() {
     // راه پشتیبان: برخی نسخه‌های Capacitor برای سازگاری با کوردوا این ایونت رو هم می‌شنون
     document.addEventListener("backbutton", runBackAction, false);
 
+    const web = !window.Capacitor?.isNativePlatform?.();
+    let armed = false;
+    const arm = () => { if (!armed) { window.history.pushState({ nb: 1 }, ""); armed = true; } };
+    const onPop = () => {
+      armed = false;
+      const before = lastBackPressRef.current;
+      const wasExit = Date.now() - before < 2000;
+      runBackAction();
+      if (wasExit && lastBackPressRef.current === before && !BACK_STACK.length && backStateRef.current.step === "home" && !backStateRef.current.menuOpen) window.history.back();
+      else arm();
+    };
+    if (web) { document.addEventListener("pointerdown", arm, true); window.addEventListener("popstate", onPop); }
+
     return () => {
       cancelled = true;
       removeListener?.();
       document.removeEventListener("backbutton", runBackAction, false);
+      document.removeEventListener("pointerdown", arm, true);
+      window.removeEventListener("popstate", onPop);
     };
   }, []);
 
