@@ -660,5 +660,4 @@ svg.leaflet-image-layer.leaflet-interactive path {
 		}
 	}
 
-.run-map .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.9)}
-.run-map{direction:ltr;background:#16161a;z-index:0}
+.run-map{direction:ltr;background:#e8e6df;z-index:0}

@@ -1814,25 +1814,15 @@ function SplashScreen({ onStart, loading }) {
   return (
     <div
       className="flex-1 flex flex-col relative overflow-hidden"
-      style={{
-        background:
-          "radial-gradient(circle at 50% 20%, #2a1013 0%, #0B0B0D 60%)",
-      }}
+      style={{ background: "radial-gradient(120% 90% at 50% 40%, #121014 0%, #070608 55%, #000 100%)" }}
       dir={APP_DIR}
     >
-      {/* diagonal rope texture */}
-      <div
-        className="absolute inset-0 opacity-60"
-        style={{
-          backgroundImage:
-            "repeating-linear-gradient(135deg, transparent 0 22px, rgba(217,30,43,0.08) 22px 24px, transparent 24px 46px)",
-        }}
-      />
-      {/* faint ring ropes at bottom */}
-      <div className="absolute bottom-0 left-0 right-0 h-40 opacity-40">
-        <div className="absolute left-0 right-0" style={{ background: "#D91E2B", height: "2px", bottom: "1.5rem" }} />
-        <div className="absolute left-0 right-0" style={{ background: "#F3EEE6", height: "2px", bottom: "3.5rem" }} />
-        <div className="absolute left-0 right-0" style={{ background: "#D91E2B", height: "2px", bottom: "5.5rem" }} />
+      <style>{"@keyframes spA{0%,100%{transform:translate(-20%,-10%) scale(1)}50%{transform:translate(45%,30%) scale(1.25)}}@keyframes spB{0%,100%{transform:translate(25%,15%) scale(1.15)}50%{transform:translate(-40%,-30%) scale(.9)}}@keyframes spC{0%,100%{transform:translate(-30%,25%) scale(.95)}50%{transform:translate(30%,-35%) scale(1.2)}}"}</style>
+      <div aria-hidden="true" className="absolute inset-0 overflow-hidden pointer-events-none">
+        {[["5%", "8%", "217,30,43", 0.2, "spA 17s"], ["35%", "50%", "243,238,230", 0.09, "spB 23s"], ["0%", "58%", "150,20,60", 0.22, "spC 29s"]].map(([left, top, rgb, alpha, anim]) => (
+          <div key={anim} data-testid="splash-halo" style={{ position: "absolute", left, top, width: 340, height: 340, borderRadius: "50%", background: `radial-gradient(circle, rgba(${rgb},${alpha}) 0%, rgba(${rgb},${alpha / 3}) 40%, transparent 70%)`, animation: `${anim} ease-in-out infinite` }} />
+        ))}
+        <div className="absolute inset-0" style={{ background: "radial-gradient(circle at 50% 45%, transparent 45%, rgba(0,0,0,0.75) 100%)" }} />
       </div>
 
       <div className="relative flex-1 flex flex-col items-center justify-center px-8 text-center">
@@ -5787,9 +5777,9 @@ function ShockScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
       <TimerStepper label="مدت تمرین" value={cfg.min} min={1} max={5} step={1} format={(v) => `${v} دقیقه`} onChange={(v) => update({ min: v })} />
       <TimerStepper label="فاصله‌ی ضربات (ثانیه)" value={Math.round(gap * 10)} min={M.lo * 10} max={M.hi * 10} step={1} format={(v) => (v / 10).toFixed(1)} onChange={(v) => setAt("gaps", v / 10)} />
       {cfg.mode > 0 && <TimerStepper label="مکث بین ترکیب‌ها (ثانیه)" value={rest} min={2} max={10} step={1} format={(v) => `${v}`} onChange={(v) => setAt("rests", v)} />}
-      <TimerToggle label="صدای بوق" on={cfg.sound} onClick={() => update({ sound: !cfg.sound })} />
-      <TimerToggle label="نمایش اسم ضربه" on={cfg.names} onClick={() => update({ names: !cfg.names })} />
-      <TimerToggle label="دایره‌های هوک (دو گوشه‌ی بالا)" on={cfg.hooks} onClick={() => update({ hooks: !cfg.hooks })} />
+      <TimerToggle label="صدای بوق" on={cfg.sound} onChange={() => update({ sound: !cfg.sound })} />
+      <TimerToggle label="نمایش اسم ضربه" on={cfg.names} onChange={() => update({ names: !cfg.names })} />
+      <TimerToggle label="دایره‌های هوک (دو گوشه‌ی بالا)" on={cfg.hooks} onChange={() => update({ hooks: !cfg.hooks })} />
       <button onClick={start} className="w-full py-4 text-lg" style={{ ...F, background: red, color: "#fff", borderRadius: 16, fontWeight: 900 }}>{!isAdmin && !isPaid ? "🔒 خرید اشتراک" : "▶ شروع تمرین"}</button>
       {isAdmin && (
         <div style={{ ...card, border: "1px dashed #F3EEE6" }} className="flex flex-col gap-2 text-xs font-bold">
@@ -5863,13 +5853,14 @@ async function apiSyncRuns(token, runs) {
 }
 function RunMap({ pts, height = 220, follow }) {
   const el = useRef(null), M = useRef(null);
+  const [noTiles, setNoTiles] = useState(false);
   const ll = pts.map((p) => (Array.isArray(p) ? p : [p.lat, p.lng]));
   useEffect(() => {
     const L = window.L;
     if (!L || !el.current) return;
     const map = L.map(el.current, { zoomControl: false }).setView([32.4, 53.7], 5);
     map.attributionControl.setPrefix(false);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).on("tileerror", () => setNoTiles(true)).on("tileload", () => setNoTiles(false)).addTo(map);
     M.current = { map, line: L.polyline([], { color: "#FF2D3D", weight: 6 }).addTo(map), dot: L.circleMarker([0, 0], { radius: 8, color: "#fff", weight: 3, fillColor: "#FF2D3D", fillOpacity: 1 }), n: 0 };
     setTimeout(() => M.current && map.invalidateSize(), 100);
     return () => { M.current = null; map.remove(); };
@@ -5883,7 +5874,12 @@ function RunMap({ pts, height = 220, follow }) {
     m.n = ll.length;
   });
   if (!window.L) return <RunRoute pts={ll.map(([lat, lng]) => ({ lat, lng }))} />;
-  return <div ref={el} className="run-map" style={{ height, borderRadius: 16, flexShrink: 0 }} />;
+  return (
+    <div style={{ flexShrink: 0 }}>
+      <div ref={el} className="run-map" style={{ height, borderRadius: 16 }} />
+      {noTiles && <div className="text-[11px] text-center mt-1" style={{ color: "#F5A524" }}>تصویر نقشه بارگذاری نشد (اینترنت)؛ مسیر همچنان ثبت می‌شود.</div>}
+    </div>
+  );
 }
 const RunSplits = ({ splits }) => splits && splits.length ? (
   <div className="text-xs">{splits.map((s, i) => <div key={i} className="flex justify-between" style={{ borderTop: "1px solid #2c2a31", padding: "3px 0" }}><span>کیلومتر {i + 1}</span><b dir="ltr" style={{ color: s === Math.min(...splits) ? "#39FF88" : "inherit" }}>{fmtMMSS(s)}</b></div>)}</div>
@@ -5930,11 +5926,35 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
     if (!r) return;
     clearInterval(r.timer);
     if (r.watch != null) navigator.geolocation.clearWatch(r.watch);
-    if (r.bgId) r.bgId.then((id) => runBG().removeWatcher({ id })).catch(() => {});
+    if (r.bgId) r.bgId.then((id) => id && runBG().removeWatcher({ id })).catch(() => {});
     notes(null);
     try { r.ctx && r.ctx.close(); window.Capacitor?.Plugins?.KeepAwake?.allowSleep?.(); r.lock?.release?.(); } catch {}
     R.current = null;
   };
+  // وضعیت GPS: هر بار که وارد دویدن می‌شی بررسی و درخواست می‌شه
+  const [gpsState, setGpsState] = useState("checking"); // checking | ok | off | denied | slow
+  const [askGps, setAskGps] = useState(false);
+  useBackStep(askGps, () => setAskGps(false));
+  const checkGps = () => {
+    if (!navigator.geolocation) { setGpsState("off"); setAskGps(true); return; }
+    setGpsState("checking");
+    navigator.geolocation.getCurrentPosition(
+      () => { setGpsState("ok"); setAskGps(false); },
+      (e) => { setGpsState(e.code === 1 ? "denied" : e.code === 2 ? "off" : "slow"); setAskGps(true); },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
+  };
+  const openGpsSettings = () => {
+    const NS = runNative()?.Plugins?.NativeSettings;
+    if (NS) NS.openAndroid({ option: gpsState === "denied" ? "application_details" : "location" }).catch(() => {});
+    else checkGps();
+  };
+  useEffect(() => {
+    if (locked || !cfg.gps) return;
+    checkGps();
+    const back = () => { if (document.visibilityState === "visible" && !R.current) checkGps(); }; // برگشت از تنظیمات گوشی
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [locked, cfg.gps]);
   useEffect(() => {
     let alive = true;
     AppStorage.get("run-cfg").then((v) => { try { if (alive && v) { const o = JSON.parse(v); setCfg((c) => ({ ...c, ...o, type: preset?.type || o.type || c.type, lv: preset ? preset.lv : o.lv })); } } catch {} });
@@ -5966,12 +5986,13 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
   const segAt = (sec) => { let t = 0; for (let i = 0; i < plan.length; i++) { t += plan[i].s; if (sec < t) return { i, left: t - sec }; } return { i: plan.length, left: 0 }; };
   const view = (extra) => {
     const r = R.current;
-    setLive((x) => ({ ...x, sec: r.ms / 1000, m: r.m, kcal: r.kcal, pts: r.pts, gps: r.gpsState, ...extra }));
+    setLive((x) => ({ ...x, sec: r.ms / 1000, m: r.m, kcal: r.kcal, pts: r.pts, gps: r.gpsState, acc: r.acc, ...extra }));
   };
   const onPos = ({ coords, timestamp }) => {
     const r = R.current;
     if (!r) return;
     r.gpsState = coords.accuracy <= 30 ? "ok" : "weak";
+    r.acc = Math.round(coords.accuracy);
     setTimeout(tick, 0); // در پس‌زمینه تایمر کند می‌شه؛ هر موقعیت جدید هم ساعت رو جلو می‌بره
     if (r.paused || coords.accuracy > 30) return;
     const p = { lat: coords.latitude, lng: coords.longitude, t: timestamp };
@@ -6017,6 +6038,8 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
   };
   const start = (from) => {
     if (locked) { onSubscribe && onSubscribe(); return; }
+    if (cfg.gps && (gpsState === "off" || gpsState === "denied")) { setAskGps(true); return; }
+    setAskGps(false);
     const AC = window.AudioContext || window.webkitAudioContext;
     const ctx = new AC(); ctx.resume();
     R.current = { ctx, ms: 0, m: 0, kcal: 0, km: 0, pts: [], last: null, seg: 0, count: 5, stamp: Date.now(), paused: false, gpsState: cfg.gps ? "wait" : "off", splits: [], kmMs: 0, saved: 0, moveAt: Date.now() + 5000 };
@@ -6024,11 +6047,16 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
     setResume(null);
     const BG = cfg.gps && runBG();
     if (BG) {
-      runNative().Plugins?.LocalNotifications?.requestPermissions?.();
-      R.current.bgId = Promise.resolve(BG.addWatcher({ backgroundTitle: "دویدن در حال ثبت است", backgroundMessage: "برای توقف، به برنامه برگرد", requestPermissions: true, stale: false, distanceFilter: 3 }, (l, e) => {
-        if (l) onPos({ coords: l, timestamp: l.time });
-        else if (e && R.current) R.current.gpsState = "denied";
-      }));
+      const me = R.current;
+      const LN = runNative().Plugins?.LocalNotifications;
+      me.bgId = Promise.resolve(LN?.requestPermissions?.()).catch(() => {}).then(() => {
+        if (R.current !== me) return null;
+        notes(me);
+        return BG.addWatcher({ backgroundTitle: "دویدن در حال ثبت است", backgroundMessage: "برای توقف، به برنامه برگرد", requestPermissions: true, stale: false, distanceFilter: 3 }, (l, e) => {
+          if (l) onPos({ coords: l, timestamp: l.time });
+          else if (e && R.current) R.current.gpsState = "denied";
+        });
+      });
     } else if (cfg.gps) {
       if (!navigator.geolocation) R.current.gpsState = "denied";
       else R.current.watch = navigator.geolocation.watchPosition(onPos, (e) => { if (R.current) R.current.gpsState = e.code === 1 ? "denied" : "weak"; }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
@@ -6061,6 +6089,14 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
     const GPS = { ok: ["GPS آماده", "#12914A"], wait: ["در حال پیدا کردن GPS…", "#F5A524"], weak: ["GPS ضعیف؛ برو فضای باز", "#F5A524"], denied: ["اجازه‌ی موقعیت داده نشده", "#D91E2B"], off: ["بدون GPS", "#8A8790"] }[live.gps];
     return (
       <div dir={APP_DIR} data-testid="run-live" style={{ ...F, position: "fixed", inset: 0, zIndex: 9999, background: live.lockScreen ? "#000" : "#0B0B0D", color: "#F3EEE6", display: "flex", flexDirection: "column", gap: 12, padding: "14px 18px calc(18px + env(safe-area-inset-bottom))", overflowY: "auto" }}>
+        {live.count > 0 && !live.done && (
+          <div data-testid="run-count" className="flex flex-col items-center justify-center" style={{ position: "fixed", inset: 0, zIndex: 5, background: "#fff", color: "#D91E2B" }}>
+            <div className="text-xl font-black" style={{ color: "#0B0B0D" }}>آماده باش…</div>
+            <div dir="ltr" style={{ fontSize: "min(65vw, 40vh)", fontWeight: 900, lineHeight: 1.1 }}>{live.count}</div>
+            <div className="text-sm font-black" style={{ color: GPS[1] }}>● {GPS[0]}</div>
+            <button onClick={() => { release(); setLive(null); }} className="mt-6 rounded-xl px-8 py-3 font-black" style={{ border: "2px solid #E3E1DC", color: "#0B0B0D" }}>انصراف</button>
+          </div>
+        )}
         <div className="flex justify-between items-center text-xs font-black"><span style={{ color: GPS[1] }}>● {GPS[0]}</span><span>{T.name}</span></div>
         {K && !live.done && (
           <div className="text-center rounded-2xl py-2" style={{ background: K[1], color: "#fff" }}>
@@ -6077,7 +6113,12 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
         </div>
         <div className="flex">{stat("زمان", runTime(live.sec))}{stat("دقیقه/کیلومتر", runPace(live.sec, live.m))}{stat("کالری", Math.round(live.kcal))}</div>
         {live.auto && <div className="text-center font-black" style={{ color: "#F5A524" }}>توقف خودکار؛ حرکت کن تا ادامه پیدا کند</div>}
-        {!live.lockScreen && <RunMap key={live.done ? "sum" : "live"} pts={live.pts} follow={!live.done} height={live.done ? 260 : 210} />}
+        {!live.lockScreen && cfg.gps && !live.pts.length && (
+          <div data-testid="run-nofix" className="flex flex-col items-center justify-center gap-1 text-center text-sm font-bold" style={{ height: 160, flexShrink: 0, borderRadius: 16, border: "1px dashed #55535a", color: "#CFC9BF" }}>
+            <span style={{ fontSize: 34 }}>🛰️</span>{live.done ? "مسیری ثبت نشد" : "در انتظار موقعیت دقیق… برو فضای باز"}{live.acc > 30 && <span style={{ color: "#F5A524" }}>دقت فعلی: {live.acc} متر</span>}
+          </div>
+        )}
+        {!live.lockScreen && live.pts.length > 0 && <RunMap key={live.done ? "sum" : "live"} pts={live.pts} follow={!live.done} height={live.done ? 260 : 210} />}
         {!live.lockScreen && <RunSplits splits={live.done ? live.splits : live.splits?.slice(-2)} />}
         {live.done && live.saved && <button onClick={() => { const text = `دویدن من: ${(live.m / 1000).toFixed(2)} کیلومتر در ${runTime(live.sec)} (${runPace(live.sec, live.m)} دقیقه/کیلومتر) — Naseri Boxing`; const S = runNative()?.Plugins?.Share; (S ? S.share({ text }) : navigator.share ? navigator.share({ text }) : navigator.clipboard?.writeText(text))?.catch?.(() => {}); }} style={{ ...big, flex: "none", border: "2px solid #444" }}>اشتراک‌گذاری نتیجه</button>}
         <div className="flex-1" />
@@ -6103,6 +6144,24 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
   return (
     <div className="flex-1 overflow-y-auto px-5 pt-3 pb-8 flex flex-col gap-3 [&>*]:shrink-0" dir={APP_DIR} style={{ ...F, color: "#F3EEE6" }}>
       <div className="flex items-center justify-between"><button onClick={onBack} style={small}>{tr("› بازگشت")}</button><h1 className="text-lg font-black">{tr("دویدن")}</h1></div>
+      {cfg.gps && !locked && (
+        <button onClick={checkGps} data-testid="gps-status" className="rounded-xl py-2 text-sm font-black" style={{ border: "1px solid #3a3840", background: "#17161A", color: gpsState === "ok" ? "#39FF88" : "#F5A524" }}>
+          {{ checking: "🛰️ در حال بررسی GPS…", ok: "● GPS روشن و آماده است", off: "● GPS خاموش است؛ برای بررسی دوباره بزن", denied: "● اجازه‌ی موقعیت داده نشده", slow: "● هنوز موقعیت دریافت نشده؛ دوباره بررسی" }[gpsState]}
+        </button>
+      )}
+      {askGps && (
+        <div role="alertdialog" data-testid="gps-ask" className="fixed inset-0 flex items-center justify-center px-6" style={{ zIndex: 80, background: "rgba(0,0,0,0.85)" }}>
+          <div className="w-full rounded-2xl p-5 text-center flex flex-col gap-3" style={{ maxWidth: 330, background: "#17161A", border: "1px solid #D91E2B" }}>
+            <div style={{ fontSize: 44 }}>📍</div>
+            <div className="text-base font-black">{gpsState === "denied" ? "اجازه‌ی موقعیت مکانی لازم است" : "GPS گوشی را روشن کن"}</div>
+            <div className="text-sm leading-7" style={{ color: "#CFC9BF" }}>{gpsState === "denied" ? "در تنظیمات برنامه، بخش «مجوزها»، موقعیت مکانی (دقیق) را مجاز کن." : "برای ثبت کیلومتر و مسیر، موقعیت مکانی (Location) باید روشن باشد."}</div>
+            <button onClick={openGpsSettings} className="rounded-xl py-3 text-sm font-black" style={{ background: "#D91E2B", color: "#fff" }}>{runNative() ? "باز کردن تنظیمات" : "درخواست دوباره"}</button>
+            <button onClick={checkGps} className="rounded-xl py-3 text-sm font-black" style={{ background: "#F3EEE6", color: "#0B0B0D" }}>روشن کردم، بررسی کن</button>
+            <button onClick={() => { update({ gps: false }); setAskGps(false); }} className="text-xs font-bold py-1" style={{ color: "#CFC9BF" }}>بدون GPS (تردمیل)</button>
+            <button onClick={() => setAskGps(false)} className="text-xs font-bold py-1" style={{ color: "#8A8790" }}>بستن</button>
+          </div>
+        </div>
+      )}
       {locked && <div style={{ ...card, border: "1px solid #F5C84B", color: "#F5C84B" }} className="text-sm font-bold">🔒 این بخش مخصوص کاربران دارای اشتراک است.</div>}
       {resume && !locked && <button onClick={() => { update({ type: resume.type, lv: resume.lv, mins: { ...cfg.mins, [resume.type]: resume.min } }); setPending(resume); }} style={{ ...chip(true), padding: 14 }}>ادامه‌ی دویدن نیمه‌کاره ({(resume.m / 1000).toFixed(2)} کیلومتر)</button>}
       <div style={card}>
@@ -6119,10 +6178,10 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
       {cfg.type !== "free" && <div className="grid grid-cols-3 gap-2">{["مبتدی", "متوسط", "پیشرفته"].map((n, i) => <button key={n} onClick={() => update({ lv: i, mins: {} })} style={chip(cfg.lv === i)}>{n}</button>)}</div>}
       {T.min && <TimerStepper label="مدت دویدن (دقیقه)" value={minutes} min={10} max={120} step={5} onChange={(v) => update({ mins: { ...cfg.mins, [cfg.type]: v } })} />}
       <TimerStepper label="وزن تو (کیلو)" value={cfg.weight} min={35} max={160} step={1} onChange={(v) => update({ weight: v })} />
-      <TimerToggle label="GPS (روی تردمیل خاموش کن)" on={cfg.gps} onClick={() => update({ gps: !cfg.gps })} />
+      <TimerToggle label="GPS (روی تردمیل خاموش کن)" on={cfg.gps} onChange={() => update({ gps: !cfg.gps })} />
       <TimerStepper label="هدف هفتگی (کیلومتر)" value={cfg.goal} min={5} max={150} step={5} onChange={(v) => update({ goal: v })} />
-      <TimerToggle label="توقف خودکار (دوی آزاد و آرام)" on={cfg.auto} onClick={() => update({ auto: !cfg.auto })} />
-      <TimerToggle label="بوق و لرزش" on={cfg.sound} onClick={() => update({ sound: !cfg.sound })} />
+      <TimerToggle label="توقف خودکار (دوی آزاد و آرام)" on={cfg.auto} onChange={() => update({ auto: !cfg.auto })} />
+      <TimerToggle label="بوق و لرزش" on={cfg.sound} onChange={() => update({ sound: !cfg.sound })} />
       <button onClick={() => start()} className="w-full py-4 text-lg" style={{ ...F, background: "#D91E2B", color: "#fff", borderRadius: 16, fontWeight: 900 }}>{locked ? "🔒 خرید اشتراک" : "▶ شروع دویدن"}</button>
       <div className="text-[11px] leading-5" style={{ color: "#CFC9BF" }}>در اپ اندروید با صفحه‌ی خاموش هم ثبت ادامه دارد؛ اعلان موقعیت و اجازه‌ی اعلان‌ها را تأیید کن و صرفه‌جویی باتری را برای این برنامه خاموش کن. در نسخه‌ی وب صفحه باید روشن بماند. اگر درد قفسه‌ی سینه، سرگیجه یا تنگی نفس غیرعادی داشتی، بایست.</div>
       {!locked && hist.length > 0 && (
@@ -8982,6 +9041,64 @@ const PG_DATA = [
 const PG_ORDER = ["tabata", "bodybuilding", "crossfit", "fitness", "hiit", "cardio", "boxing", "calisthenics", "recovery"];
 PG_DATA.sort((a, b) => PG_ORDER.indexOf(a.id) - PG_ORDER.indexOf(b.id));
 // فقط تاباتا برای همه بازه؛ بقیه با اشتراک دوره اول (یا ادمین)
+// ---- برنامه‌های بدون بوکس (تعریف فشرده) ----
+const pgI = (name, level, work, rest, rounds, sets, desc) => ({ name, level, mode: "interval", desc, blocks: sets.split("|").map((x, i, a) => ({ ex: x.split("،"), work, rest, rounds, restAfter: i < a.length - 1 ? 60 : 0 })) });
+const pgL = (name, level, items, desc, rest = 60) => ({ name, level, mode: "list", desc, items: items.split("،"), rest });
+const pgR = (name, level, spec, desc, times = 1) => {
+  const seg = (x) => { const [label, min] = x.split(":"); return { ex: [`${label} (${min} دقیقه)`], work: Math.round(Number(min) * 60), rest: 0, rounds: 1 }; };
+  const [warm, main, cool] = spec.split("|");
+  return { name, level, mode: "interval", desc, blocks: [seg(warm), ...Array.from({ length: times }, () => main.split("،").map(seg)).flat(), seg(cool)] };
+};
+const PG_MORE = [
+  { id: "shape", img: "assets/prog-fitness.webp", icon: "✨", title: "تناسب اندام", desc: "فرم‌دهی و چربی‌سوزی بدون بوکس؛ برای خانه و باشگاه.", programs: [
+    pgI("فرم‌دهی تمام‌بدن مبتدی", "مبتدی", 30, 30, 3, "اسکات وزن بدن،شنا روی زانو،پل باسن،پلانک،جامپینگ‌جک", "پایه‌ی تناسب؛ ۳ روز در هفته."),
+    pgI("چربی‌سوز ۲۰ دقیقه‌ای", "متوسط", 40, 20, 3, "اسکات پرشی،کوهنورد،لانج متناوب،برپی بدون پرش،بالا آوردن زانو|شنا،دراز و نشست دوچرخه،پلانک‌جک", "ضربان بالا، بدون وسیله."),
+    pgI("شکم و پهلو", "متوسط", 30, 15, 3, "کرانچ،دوچرخه،بالا آوردن پا،پلانک پهلو راست،پلانک پهلو چپ،چرخش روسی", "عضلات مرکزی محکم و خوش‌فرم."),
+    pgI("باسن و ران", "مبتدی", 40, 20, 3, "پل باسن،اسکات سومو،کیک‌بک راست،کیک‌بک چپ،لانج عقب،دیوارنشین", "فشار کنترل‌شده؛ زانو از نوک پا جلو نزند."),
+    pgL("بالاتنه‌ی خوش‌فرم", "متوسط", "۴×۱۰ شنا،۳×۱۲ دیپ روی صندلی،۴×۱۲ ردیف با کوله‌ی سنگین،۳×۱۵ نشر جانب با بطری،۳×۱۲ شنا پایک،۳×۱۵ سوپرمن", "سینه، پشت، شانه و بازو."),
+    pgL("باشگاه: فشاری (سینه، شانه، پشت‌بازو)", "متوسط", "۴×۸ پرس سینه هالتر،۳×۱۰ پرس بالاسینه دمبل،۳×۱۰ پرس سرشانه،۳×۱۵ نشر جانب،۳×۱۲ پشت‌بازو سیم‌کش", "وزنه‌ای انتخاب کن که ۲ تکرار ذخیره بماند.", 90),
+    pgL("باشگاه: کششی (پشت و جلوبازو)", "متوسط", "۴×۸ زیربغل هالتر خم،۳×۱۰ لت از جلو،۳×۱۲ قایقی سیم‌کش،۳×۱۵ فیس‌پول،۳×۱۲ جلوبازو دمبل", "کتف‌ها را کامل جمع کن.", 90),
+    pgL("باشگاه: پا و باسن", "پیشرفته", "۵×۵ اسکات هالتر،۴×۸ ددلیفت رومانیایی،۳×۱۰ اسکات بلغاری هر پا،۳×۱۲ پرس پا،۴×۱۵ ساق ایستاده", "اول فرم درست، بعد وزنه.", 120),
+    pgI("صبحگاهی ۱۰ دقیقه", "مبتدی", 40, 10, 2, "درجا زدن،چرخش مفاصل،اسکات آرام،گربه و گاو،پل باسن،پلانک", "شروع سبک روز."),
+    pgI("کشش و انعطاف", "مبتدی", 45, 10, 2, "کشش همسترینگ،کشش چهارسر راست،کشش چهارسر چپ،کشش باسن،کشش سینه،حالت کودک", "بعد از تمرین یا روز استراحت."),
+  ] },
+  { id: "stamina", img: "assets/prog-cardio.webp", icon: "🫀", title: "افزایش استقامت", desc: "قلب و ریه‌ی قوی‌تر بدون بوکس.", programs: [
+    pgI("استقامت پایه", "مبتدی", 45, 15, 3, "درجا دویدن،جامپینگ‌جک آرام،پله زدن،اسکی‌باز آرام،بالا آوردن زانو", "آرام و پیوسته؛ بتوانی حرف بزنی."),
+    pgI("طناب‌زنی پایه", "مبتدی", 30, 30, 10, "طناب جفت‌پا", "۱۰ نوبت؛ مچ‌ها کار کنند نه شانه."),
+    pgI("طناب‌زنی پیشرفته", "پیشرفته", 60, 20, 4, "طناب جفت‌پا،طناب تک‌پا متناوب،طناب زانو بلند|طناب سرعتی،دابل‌آندر یا تک سریع", "ریتم را حفظ کن."),
+    pgI("هوازی بدون دویدن", "متوسط", 45, 15, 4, "پله زدن،اسکی‌باز،کوهنورد،جامپینگ‌جک،درجا دویدن تند", "مناسب فضای کوچک."),
+    pgI("تاباتای استقامتی", "پیشرفته", 20, 10, 8, "برپی|اسکات پرشی|کوهنورد|زانو بلند", "۴ بلوک تمام‌توان."),
+    pgL("نردبان استقامت", "متوسط", "۱۰ برپی،۲۰ اسکات،۳۰ کوهنورد،۴۰ جامپینگ‌جک،۳۰ کوهنورد،۲۰ اسکات،۱۰ برپی", "بدون توقف؛ زمانت را ثبت کن.", 30),
+    pgI("دوچرخه/تردمیل تناوبی", "متوسط", 60, 60, 10, "دوچرخه یا تردمیل تند", "۱ دقیقه سخت، ۱ دقیقه آرام؛ اول ۵ دقیقه گرم کن."),
+  ] },
+  { id: "power", img: "assets/prog-bodybuilding.webp", icon: "🏋️", title: "قدرت و استقامت", desc: "عضله‌ای که هم قوی باشد هم دیر خسته شود.", programs: [
+    pgL("پایه‌ی قدرت بدون وسیله", "مبتدی", "۳×۱۲ اسکات،۳×۸ شنا،۳×۱۰ لانج هر پا،۳×۱۲ پل باسن،۳×۱۰ سوپرمن،۳×۳۰ ثانیه پلانک", "هر هفته ۱–۲ تکرار اضافه کن."),
+    pgI("سیرکویت قدرتی", "متوسط", 40, 20, 4, "اسکات پرشی،شنا،لانج متناوب،دیپ صندلی،پلانک لمس شانه", "۴ دور کامل."),
+    pgL("قدرت کامل هالتر A", "متوسط", "۵×۵ اسکات،۵×۵ پرس سینه،۵×۵ زیربغل هالتر،۳×۴۵ ثانیه پلانک", "با B یک روز در میان؛ هر جلسه ۲.۵ کیلو اضافه.", 150),
+    pgL("قدرت کامل هالتر B", "متوسط", "۵×۵ اسکات،۵×۵ پرس سرشانه،۳×۵ ددلیفت،۳×۸ بارفیکس", "فرم خراب شد، وزنه را کم کن.", 150),
+    pgL("صد تکرار", "پیشرفته", "۱۰۰ اسکات،۱۰۰ شنا (در چند نوبت)،۱۰۰ دراز و نشست،۱۰۰ لانج", "تقسیم کن، ولی همه را تمام کن."),
+    pgL("بارفیکس از صفر", "مبتدی", "۴×۲۰ ثانیه آویزان،۴×۸ ردیف معکوس،۵×۳ بارفیکس منفی،۳×۱۲ جلوبازو", "۳ روز در هفته تا اولین بارفیکس.", 90),
+    pgI("کتل‌بل/دمبل قدرتی", "پیشرفته", 40, 20, 4, "سوئینگ،گابلت اسکات،پرس تک‌دست راست،پرس تک‌دست چپ،ردیف خم", "کمر صاف، قدرت از لگن."),
+    pgI("مرکز بدن فولادی", "متوسط", 40, 20, 3, "پلانک،هالو هولد،پلانک پهلو راست،پلانک پهلو چپ،ددباگ،سوپرمن", "نفس را حبس نکن."),
+  ] },
+  { id: "running", img: "assets/sc-run.webp", icon: "🏃", title: "برنامه‌های دویدن", desc: "از شروع تا ۱۰ کیلومتر. برای ثبت کیلومتر، از «دویدن» در تمرینات پیشرفته استفاده کن.", programs: [
+    pgR("راه‌دوی هفته‌ی ۱", "مبتدی", "پیاده‌روی تند:5|آهسته بدو:1،راه برو:1.5|سرد کردن:5", "۳ روز در هفته.", 8),
+    pgR("راه‌دوی هفته‌ی ۳", "مبتدی", "پیاده‌روی تند:5|آهسته بدو:3،راه برو:2|سرد کردن:5", "وقتی هفته‌ی ۱ راحت شد.", 4),
+    pgR("راه‌دوی هفته‌ی ۶", "مبتدی", "پیاده‌روی تند:5|آهسته بدو:8،راه برو:2|سرد کردن:5", "قدم بعد: ۳۰ دقیقه پیوسته.", 3),
+    pgR("۳۰ دقیقه پیوسته", "متوسط", "پیاده‌روی تند:5|دوی آرام:30|سرد کردن:5", "هدف حدود ۵ کیلومتر."),
+    pgR("اینتروال ۴۰۰", "متوسط", "گرم کردن:10|تند:2،آرام:2|سرد کردن:5", "سرعتی که در همه‌ی تکرارها ثابت بماند.", 6),
+    pgR("تمپو ۲۰ دقیقه", "متوسط", "گرم کردن:10|تمپو:20|سرد کردن:10", "سخت ولی کنترل‌شده."),
+    pgR("هرمی", "پیشرفته", "گرم کردن:10|تند:1،آرام:1،تند:2،آرام:1.5،تند:3،آرام:2،تند:2،آرام:1.5،تند:1،آرام:1|سرد کردن:8", "۱-۲-۳-۲-۱ دقیقه."),
+    pgR("VO2max چهار در چهار", "پیشرفته", "گرم کردن:10|خیلی تند:4،آرام:3|سرد کردن:5", "حدود ۹۰٪ ضربان بیشینه.", 4),
+    pgR("اسپرینت ۳۰ ثانیه", "پیشرفته", "گرم کردن:10|اسپرینت:0.5،راه برو:2|سرد کردن:8", "حتماً کامل گرم کن.", 8),
+    pgR("استقامتی ۱۰ کیلومتر", "پیشرفته", "گرم کردن:5|دوی آرام:65|سرد کردن:5", "هفته‌ای یک بار."),
+    pgL("برنامه‌ی هفتگی ۵ کیلومتر", "مبتدی", "شنبه: ۲۵ دقیقه آرام،دوشنبه: اینتروال ۶×۱ دقیقه،چهارشنبه: ۳۰ دقیقه آرام،جمعه: دوی طولانی ۴۰ دقیقه", "۸ هفته؛ هر هفته حداکثر ۱۰٪ اضافه.", 0),
+    pgL("برنامه‌ی هفتگی ۱۰ کیلومتر", "پیشرفته", "شنبه: ۴۰ دقیقه آرام،یکشنبه: تمپو ۲۰ دقیقه،سه‌شنبه: ۶×۸۰۰ متر،پنجشنبه: ۳۰ دقیقه ریکاوری،جمعه: ۷۰ دقیقه طولانی", "۱۰ هفته؛ هفته‌ی چهارم سبک‌تر.", 0),
+  ] },
+];
+PG_MORE.forEach((c) => c.programs.forEach((p, i) => { p.id = c.id + "-" + i; }));
+PG_DATA.push(...PG_MORE);
+
 const PG_FREE = ["tabata"];
 PG_DATA.forEach((c, i) => { c.color = ["#D91E2B", "#4DA3FF", "#F3EEE6"][i % 3]; });
 
@@ -9600,7 +9717,7 @@ function jrRestDay(seed) {
 function jrTestBlock(P) {
   const p = {
     name: "تست‌های هفته", mode: "interval",
-    blocks: [{ ex: ["تست شنا: حداکثر تکرار در ۶۰ ثانیه", "تست اسکات: حداکثر تکرار در ۶۰ ثانیه", "تست پلانک: تا حداکثر زمان (۶۰ ثانیه)", "تست طناب/سایه‌بوکس سرعتی ۶۰ ثانیه"], work: 60, rest: 90, rounds: 1 }],
+    blocks: [{ ex: ["تست شنا: حداکثر تکرار در ۶۰ ثانیه", "تست اسکات: حداکثر تکرار در ۶۰ ثانیه", "تست پلانک: تا حداکثر زمان (۶۰ ثانیه)", "تست طناب یا درجا دویدن سرعتی ۶۰ ثانیه"], work: 60, rest: 90, rounds: 1 }],
     desc: "هر تست رو با تمام قدرت انجام بده و نتیجه‌ات رو بعدش ثبت کن.",
   };
   return { title: "تست‌های هفته", kind: "interval", program: p, minutes: jrMinutes(p) };
@@ -9609,6 +9726,21 @@ function jrTestBlock(P) {
 // ---- الگوی هفتگی: برای هر نوع برنامه (track) و تعداد روز تمرین در هفته (freq) ----
 // اسلات‌ها: ۰=شنبه ... ۶=جمعه؛ هر روز لیست بلوک‌های اصلی (به ترتیب اولویت) یا "R" (ریکاوری)
 const JR_WEEK = {
+  fitness: {
+    7: [["S:push", "K:core"], ["S:legs", "C:hiit"], ["E:steady", "K:core"], ["S:pull", "C:tabata"], ["S:circuit", "K:core"], ["E:steady"], ["R"]],
+    3: { 0: ["S:full", "K:core"], 2: ["S:circuit", "C:hiit"], 4: ["S:lower", "E:steady"] },
+    2: { 0: ["S:full", "C:hiit"], 3: ["S:circuit", "K:core"] },
+  },
+  stamina: {
+    7: [["E:tempo", "K:core"], ["C:hiit", "K:core"], ["E:intervals"], ["S:circuit"], ["E:steady", "K:core"], ["C:tabata", "E:steady"], ["R"]],
+    3: { 0: ["E:tempo", "K:core"], 2: ["C:hiit", "S:circuit"], 4: ["E:intervals", "K:core"] },
+    2: { 0: ["E:steady", "C:hiit"], 3: ["E:intervals", "S:circuit"] },
+  },
+  power: {
+    7: [["S:push", "C:tabata"], ["S:legs", "K:core"], ["E:intervals"], ["S:pull", "C:hiit"], ["S:full", "K:core"], ["S:circuit", "E:steady"], ["R"]],
+    3: { 0: ["S:full", "C:tabata"], 2: ["S:lower", "K:core"], 4: ["S:circuit", "E:intervals"] },
+    2: { 0: ["S:full", "C:hiit"], 3: ["S:circuit", "E:steady"] },
+  },
   strength: {
     7: [["S:push", "B:technique"], ["S:legs", "C:hiit"], ["B:combos", "K:core"], ["S:pull", "C:tabata"], ["B:power", "S:circuit"], ["E:steady", "K:core"], ["R"]],
     3: { 0: ["S:full", "B:technique"], 2: ["B:combos", "C:hiit", "K:core"], 4: ["S:lower", "B:power"] },
@@ -9634,6 +9766,16 @@ function jrSlotTokens(cfg, wd) {
   return m[wd] || null;
 }
 
+const JR_NOBOX = ["fitness", "stamina", "power"];
+const JR_BOXY = /بوکس|ضربه|مشت|جَب|جب |کراس|هوک|آپرکات|گارد/;
+function jrNoBox(block) {
+  const fix = (x) => (JR_BOXY.test(x) ? "جامپینگ‌جک" : x);
+  const p = block.program;
+  if (!p) return block;
+  const word = (t) => (t ? t.replace(/سایه‌بوکس/g, "درجا دویدن").replace(/بوکسور/g, "ورزشکار").replace(/ ?بوکس/g, "") : t);
+  return { ...block, title: word(block.title), program: { ...p, name: word(p.name), desc: word(p.desc), ...(p.blocks && { blocks: p.blocks.map((b) => ({ ...b, ex: b.ex.map(fix) })) }), ...(p.items && { items: p.items.map(fix) }) } };
+}
+
 function jrBuildDay(cfgIn, n) {
   const cfg = { ...JR_DEFAULT, ...cfgIn };
   const wd = (n - 1) % 7;
@@ -9643,7 +9785,7 @@ function jrBuildDay(cfgIn, n) {
   const tip = JR_TIPS[(n - 1) % JR_TIPS.length];
   const base = { n, w, wd, weekday: JR_WEEKDAYS[wd], tip, deload: P.deload };
   if (n === JR_TOTAL_DAYS) {
-    const blocks = [jrWarm(), jrTestBlock(P), jrCool()];
+    const blocks = [jrWarm(), jrTestBlock(P), jrCool()].map((b) => (JR_NOBOX.includes(cfg.track) ? jrNoBox(b) : b));
     return { ...base, type: "final", title: "روز آخر: تست نهایی ۱۰۰ روزه", summary: "آخرین چالش! نتیجه‌ات رو با هفته‌ی اول مقایسه کن.", blocks, minutes: blocks.reduce((a, b) => a + b.minutes, 0) };
   }
   const tokens = jrSlotTokens(cfg, wd);
@@ -9671,6 +9813,7 @@ function jrBuildDay(cfgIn, n) {
     if (b) blocks.push(b);
   });
   blocks.push(jrCool());
+  if (JR_NOBOX.includes(cfg.track)) blocks.forEach((b, i) => { blocks[i] = jrNoBox(b); });
   const mains = blocks.slice(1, -1);
   const title = mains.map((b) => b.title).slice(0, 2).join(" + ");
   const phases = ["پایه‌ریزی", "ساخت", "تشدید", "اوج"];
@@ -9693,7 +9836,7 @@ function jrNodes() {
 const JR_STORE = "journey_v1";
 const JR_OPTS = {
   level: [[0, "مبتدی"], [1, "متوسط"], [2, "پیشرفته"]],
-  track: [["strength", "بوکس + بدنسازی"], ["aerobic", "بوکس هوازی"], ["endurance", "بوکس استقامتی"]],
+  track: [["strength", "بوکس + بدنسازی"], ["aerobic", "بوکس هوازی"], ["endurance", "بوکس استقامتی"], ["fitness", "تناسب اندام (بدون بوکس)"], ["stamina", "استقامت (بدون بوکس)"], ["power", "قدرت و استقامت (بدون بوکس)"]],
   freq: [[7, "هر روز"], [3, "۳ روز در هفته"], [2, "۲ روز در هفته"]],
   gender: [["m", "مرد"], ["f", "زن"]],
   goal: [["fit", "تناسب اندام"], ["fatloss", "چربی‌سوزی"], ["muscle", "عضله‌سازی"], ["fight", "آمادگی مسابقه"]],
