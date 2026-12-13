@@ -4478,10 +4478,10 @@ function drParseCachedMusic(m) {
   return { url: typeof m.url === "string" && m.url ? m.url : null, volume: m.volume === undefined ? DR_MUSIC_DEF_VOL : drClampVol(m.volume) };
 }
 // خروجی: { url: string|null, volume: 0..1 } ؛ null یعنی گرفتن اطلاعات شکست خورد
-async function apiFetchDrillMusic() {
+async function apiFetchDrillMusic(slot = "") {
   if (DEMO_MODE) return { url: null, volume: DR_MUSIC_DEF_VOL };
   try {
-    const res = await apiFetch(`${API_BASE_URL}/drill-music`);
+    const res = await apiFetch(`${API_BASE_URL}/drill-music${slot}`);
     const data = await res.json().catch(() => null);
     if (!res.ok || !data || !data.ok) return null;
     return drParseMusic(data.music);
@@ -4489,10 +4489,10 @@ async function apiFetchDrillMusic() {
     return null;
   }
 }
-async function apiUploadDrillMusic(file, token) {
+async function apiUploadDrillMusic(file, token, slot = "") {
   const form = new FormData();
   form.append("audio", file);
-  const res = await apiFetch(`${API_BASE_URL}/drill-music`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+  const res = await apiFetch(`${API_BASE_URL}/drill-music${slot}`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
   if (res.status === 401) triggerAuthFailure();
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) throw new Error(data.error || tr("آپلود فایل صوتی با خطا مواجه شد"));
@@ -4509,8 +4509,8 @@ async function apiSetDrillMusicVolume(volume, token) {
   if (!res.ok || !data.ok) throw new Error(data.error || tr("ذخیره انجام نشد"));
   return drParseMusic(data.music);
 }
-async function apiDeleteDrillMusic(token) {
-  const res = await apiFetch(`${API_BASE_URL}/drill-music`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+async function apiDeleteDrillMusic(token, slot = "") {
+  const res = await apiFetch(`${API_BASE_URL}/drill-music${slot}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
   if (res.status === 401) triggerAuthFailure();
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) throw new Error(data.error || tr("ذخیره انجام نشد"));
@@ -5216,7 +5216,6 @@ const RH_LEVELS = [
   { name: "متوسط", n: 6, max: 4, gap: 0.45, rest: 7 },
   { name: "پیشرفته", n: 8, max: 4, gap: 0.36, rest: 10 },
 ];
-const RH_ICON = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 70 70"><rect width="70" height="70" rx="14" fill="#1a0a0c" stroke="#D91E2B" stroke-width="3"/><g fill="#F3EEE6"><circle cx="14" cy="35" r="5"/><circle cx="26" cy="35" r="5"/><circle cx="44" cy="35" r="5"/><circle cx="56" cy="35" r="5"/></g><path d="M10 52h50M10 18h50" stroke="#FF4A57" stroke-width="3" stroke-linecap="round"/></svg>');
 // همه‌ی شکل‌های تقسیم n کف به دسته‌های ۱ تا max تایی
 function rhShapes(n, max) {
   if (n === 0) return [[]];
@@ -5248,6 +5247,8 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
   const [url, setUrl] = useState(null);
   const [msg, setMsg] = useState("");
   const [live, setLive] = useState(null); // { phase, combo, hit, left, restLeft }
+  const [music, setMusic] = useState(null);
+  const [paused, setPaused] = useState(false);
   const gate = useTrainGate();
   const R = useRef({ ctx: null, buf: null, lead: 0, timer: null, srcs: [] });
   const F = { fontFamily: "Vazirmatn, sans-serif" };
@@ -5257,6 +5258,9 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
   const stop = () => {
     const r = R.current;
     clearInterval(r.timer);
+    try { r.mp && r.mp.close(); } catch {}
+    r.mp = null;
+    setPaused(false);
     r.srcs.forEach((x) => { try { x.stop(); } catch {} });
     try { r.ctx && r.ctx.close(); } catch {}
     r.ctx = null; r.srcs = [];
@@ -5267,12 +5271,26 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
     let alive = true;
     AppStorage.get("rhythm-cfg").then((v) => { try { if (alive && v) setCfg(JSON.parse(v)); } catch {} });
     apiFetchDrillAudio().then((m) => { if (alive && m) setUrl(m[RH_CODE] || null); });
-    return () => { alive = false; stop(); };
+    apiFetchDrillMusic("/rhythm").then((m) => { if (alive && m) setMusic(m); });
+    const vis = () => { if (document.visibilityState === "hidden") pause(); };
+    document.addEventListener("visibilitychange", vis);
+    return () => { alive = false; document.removeEventListener("visibilitychange", vis); stop(); };
   }, []);
   useEffect(() => {
     window.__rhyBack = () => { if (R.current.ctx) { stop(); return true; } return false; };
     return () => { window.__rhyBack = null; };
   }, []);
+  // توقف: ساعت صدا فریز می‌شه، پس کف‌ها و زمان‌بندی هم همون‌جا می‌مونن
+  const pause = () => {
+    const r = R.current;
+    if (!r.ctx) return;
+    r.ctx.suspend(); r.mp && r.mp.pause(); setPaused(true);
+  };
+  const resume = () => {
+    const r = R.current;
+    if (!r.ctx) return;
+    r.ctx.resume(); r.mp && r.mp.start(); setPaused(false);
+  };
   const update = (patch) => { const next = { ...cfg, ...patch }; setCfg(next); AppStorage.set("rhythm-cfg", JSON.stringify(next)); };
   const setAt = (key, v) => update({ [key]: cfg[key].map((x, i) => (i === cfg.lv ? v : x)) });
 
@@ -5293,7 +5311,7 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
       const now = r.ctx.currentTime;
       if (now >= until) {
         if (phase !== "play") {
-          if (now - start >= total) { phase = "done"; clearInterval(r.timer); setLive((x) => ({ ...x, phase, left: 0 })); return; }
+          if (now - start >= total) { phase = "done"; clearInterval(r.timer); r.mp && r.mp.fade && r.mp.fade(1500); setLive((x) => ({ ...x, phase, left: 0 })); return; }
           combo = rhPick(lv, combo);
           r.srcs = [];
           let t = now + 0.15;
@@ -5311,6 +5329,9 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
     const AC = window.AudioContext || window.webkitAudioContext;
     const ctx = new AC(); // باید داخل لمس کاربر ساخته بشه
     ctx.resume();
+    const mp = music && music.url ? makeDrillMusic(music, () => ctx) : null;
+    if (mp) mp.prime(); // اجازه‌ی پخش آهنگ هم باید داخل لمس گرفته بشه
+    const abort = () => { mp && mp.close(); ctx.close(); };
     gate.run(async () => {
       const m = await apiFetchDrillAudio();
       try {
@@ -5320,13 +5341,32 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
           if (!res.ok) throw new Error("net");
           R.current.buf = await ctx.decodeAudioData(await res.arrayBuffer());
         } else R.current.buf = rhSynth(ctx);
-      } catch { ctx.close(); gate.fail(); return; }
+      } catch { abort(); gate.fail(); return; }
       R.current.ctx = ctx;
+      R.current.mp = mp;
+      if (mp) { mp.start(); mp.load(); }
       R.current.lead = rhLead(R.current.buf);
       try { window.Capacitor?.Plugins?.KeepAwake?.keepAwake?.(); navigator.wakeLock?.request("screen").then((l) => { R.current.lock = l; }).catch(() => {}); } catch {}
       setLive({ phase: "prep", combo: null, hit: 0, left: cfg.min * 60, restLeft: 5 });
       loop();
-    }, () => ctx.close());
+    }, abort);
+  };
+  const pickMusic = () => {
+    const input = document.createElement("input");
+    input.type = "file"; input.accept = "audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus";
+    input.onchange = async () => {
+      const f = input.files && input.files[0];
+      if (!f) return;
+      if (f.size > DR_MUSIC_MAX_BYTES) { setMsg("حجم آهنگ بیشتر از ۱۵ مگابایته"); return; }
+      setMsg("در حال بارگذاری آهنگ…");
+      try { setMusic(await apiUploadDrillMusic(f, authToken, "/rhythm")); setMsg("آهنگ ذخیره شد ✓"); }
+      catch (e) { setMsg(e.message || "خطا"); }
+    };
+    input.click();
+  };
+  const removeMusic = async () => {
+    try { setMusic(await apiDeleteDrillMusic(authToken, "/rhythm")); setMsg("آهنگ حذف شد"); }
+    catch (e) { setMsg(e.message || "خطا"); }
   };
   const pick = () => {
     const input = document.createElement("input");
@@ -5347,22 +5387,57 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
 
   if (live) {
     let n = 0;
+    const total = cfg.min * 60;
+    const done = live.phase === "done";
+    const counting = live.phase === "prep" || live.phase === "rest";
+    const red = "#D91E2B";
+    const round = { width: 46, height: 46, borderRadius: 23, border: "2px solid #E3E1DC", background: "#fff", color: "#0B0B0D", fontSize: 18, fontWeight: 900 };
+    const big = { flex: 1, borderRadius: 16, padding: "14px 0", fontWeight: 900, fontSize: 16 };
     return (
-      <div dir={APP_DIR} className="fixed inset-0 flex flex-col items-center justify-between px-5 py-10" style={{ zIndex: 60, background: "#0B0B0D", ...F, color: "#F3EEE6" }}>
-        <div className="text-4xl font-black">{fmtMMSS(live.left)}</div>
-        <div className="flex flex-col items-center gap-6">
-          <div dir="ltr" className="flex flex-wrap justify-center gap-7">
-            {(live.combo || []).map((k, g) => (
-              <span key={g} className="flex gap-2">
-                {Array.from({ length: k }, (_, i) => { const on = n++ < live.hit; return <span key={i} style={{ width: 26, height: 26, borderRadius: 13, background: on ? "#FF4A57" : "#2a292e" }} />; })}
-              </span>
-            ))}
+      <div dir={APP_DIR} data-testid="rhythm-run" style={{ ...F, position: "fixed", inset: 0, zIndex: 9999, background: "#FFFFFF", color: "#0B0B0D", display: "flex", flexDirection: "column", paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}>
+        <style>{"@keyframes rhPop{0%{transform:scale(1.35);opacity:0}100%{transform:scale(1);opacity:1}}"}</style>
+        <div style={{ padding: "12px 16px 0" }}>
+          <div className="flex items-center justify-between">
+            <button onClick={stop} style={round} aria-label="exit">✕</button>
+            <div dir="ltr" style={{ fontSize: 34, fontWeight: 900, letterSpacing: 2 }}>{fmtMMSS(live.left)}</div>
+            <div style={{ width: 46 }} />
           </div>
-          <div className="text-2xl font-black text-center">
-            {live.phase === "prep" ? `${tr("آماده شو")} ${live.restLeft}` : live.phase === "rest" ? `${tr("مکث")} ${live.restLeft}` : live.phase === "done" ? tr("تمرین تموم شد") : tr("بزن!")}
+          <div dir="ltr" style={{ height: 5, borderRadius: 3, background: "#EEECE8", marginTop: 12, overflow: "hidden" }}>
+            <div style={{ height: "100%", width: `${done ? 100 : (1 - live.left / total) * 100}%`, background: red }} />
           </div>
         </div>
-        <button onClick={stop} className="w-full rounded-2xl py-4 text-lg font-black" style={{ background: "#D91E2B", color: "#fff" }}>{live.phase === "done" ? tr("باشه") : tr("پایان تمرین")}</button>
+        <div className="flex-1 flex flex-col items-center justify-center px-6" style={{ gap: 18 }}>
+          {counting && (
+            <>
+              <div style={{ fontSize: 20, fontWeight: 900, color: "#5B5961" }}>{live.phase === "prep" ? tr("آماده باش…") : tr("مکث")}</div>
+              <div key={live.phase + live.restLeft} dir="ltr" style={{ fontSize: "min(62vw, 36vh)", lineHeight: 1, fontWeight: 900, color: red, textShadow: "0 8px 0 rgba(217,30,43,0.18)", animation: "rhPop .3s ease-out" }}>{live.restLeft}</div>
+            </>
+          )}
+          {live.phase === "play" && (
+            <div dir="ltr" className="flex flex-wrap justify-center" style={{ gap: 30 }}>
+              {live.combo.map((k, g) => (
+                <span key={g} className="flex" style={{ gap: 10 }}>
+                  {Array.from({ length: k }, (_, i) => { const on = n++ < live.hit; return <span key={i} style={{ width: 38, height: 38, borderRadius: 19, background: on ? red : "#EEECE8", transform: on ? "scale(1.12)" : "none", transition: "transform .08s" }} />; })}
+                </span>
+              ))}
+            </div>
+          )}
+          {live.phase === "play" && <div style={{ fontSize: 48, fontWeight: 900, color: red }}>{tr("بزن!")}</div>}
+          {done && <div style={{ fontSize: 28, fontWeight: 900 }}>{tr("تمرین تمام شد!")}</div>}
+        </div>
+        <div className="flex gap-3 px-6 pb-6">
+          {done ? (
+            <>
+              <button onClick={() => { stop(); start(); }} style={{ ...big, background: red, color: "#fff" }}>{tr("تکرار تمرین")}</button>
+              <button onClick={stop} style={{ ...big, border: "2px solid #E3E1DC" }}>{tr("بازگشت")}</button>
+            </>
+          ) : (
+            <>
+              <button onClick={paused ? resume : pause} style={{ ...big, background: red, color: "#fff" }}>{paused ? tr("ادامه") : "❚❚ " + tr("توقف")}</button>
+              {paused && <button onClick={stop} style={{ ...big, border: "2px solid #E3E1DC" }}>{tr("خروج")}</button>}
+            </>
+          )}
+        </div>
       </div>
     );
   }
@@ -5395,7 +5470,9 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
         <div className="rounded-xl p-3 mt-4" style={{ background: "#17161A", border: "1px dashed #F3EEE6" }}>
           <div className="text-xs font-black mb-2">صدای کف زدن (فقط ادمین): {url ? "فایل بارگذاری شده" : "هنوز فایلی نیست؛ صدای پیش‌فرض پخش می‌شه"}</div>
           <div className="flex gap-2"><button onClick={pick} style={small}>{url ? "جایگزینی" : "بارگذاری صدا"}</button>{url && <button onClick={remove} style={small}>حذف</button>}</div>
-          <div className="text-[11px] mt-2">فقط صدای یک کف کوتاه بذار. {msg}</div>
+          <div className="text-xs font-black mt-4 mb-2">آهنگ پس‌زمینه: {music && music.url ? "فایل بارگذاری شده" : "ندارد"}</div>
+          <div className="flex gap-2"><button onClick={pickMusic} style={small}>{music && music.url ? "جایگزینی آهنگ" : "بارگذاری آهنگ"}</button>{music && music.url && <button onClick={removeMusic} style={small}>حذف</button>}</div>
+          <div className="text-[11px] mt-2">صدای کف باید فقط یک کف کوتاه باشه. {msg}</div>
         </div>
       )}
     </div>
@@ -5709,7 +5786,7 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, onSubscribe })
         <HmShortcuts items={[
           { key: "cond", ice: true, locked: !condOpen, label: tr("کاندیشنینگ بوکس"), img: "assets/prog-boxing.webp", onClick: () => (condOpen ? setView("cond") : onSubscribe && onSubscribe()) },
           { key: "callout", ice: true, label: tr("کال‌اوت بوکس"), img: "assets/sc-drills.webp?v=37", onClick: () => setView("hub") },
-          { key: "rhythm", ice: true, label: tr("شدو ریتمیک"), img: RH_ICON, onClick: () => setView("rhythm") },
+          { key: "rhythm", ice: true, label: tr("شدو ریتمیک"), img: "assets/sc-rhythm.webp?v=43", onClick: () => setView("rhythm") },
         ]} />
       </div>
     );

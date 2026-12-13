@@ -3751,10 +3751,10 @@ function drParseCachedMusic(m) {
   if (!m || typeof m !== "object") return { url: null, volume: DR_MUSIC_DEF_VOL };
   return { url: typeof m.url === "string" && m.url ? m.url : null, volume: m.volume === void 0 ? DR_MUSIC_DEF_VOL : drClampVol(m.volume) };
 }
-async function apiFetchDrillMusic() {
+async function apiFetchDrillMusic(slot = "") {
   if (DEMO_MODE) return { url: null, volume: DR_MUSIC_DEF_VOL };
   try {
-    const res = await apiFetch(`${API_BASE_URL}/drill-music`);
+    const res = await apiFetch(`${API_BASE_URL}/drill-music${slot}`);
     const data = await res.json().catch(() => null);
     if (!res.ok || !data || !data.ok) return null;
     return drParseMusic(data.music);
@@ -3762,10 +3762,10 @@ async function apiFetchDrillMusic() {
     return null;
   }
 }
-async function apiUploadDrillMusic(file, token) {
+async function apiUploadDrillMusic(file, token, slot = "") {
   const form = new FormData();
   form.append("audio", file);
-  const res = await apiFetch(`${API_BASE_URL}/drill-music`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+  const res = await apiFetch(`${API_BASE_URL}/drill-music${slot}`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
   if (res.status === 401) triggerAuthFailure();
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) throw new Error(data.error || tr("\u0622\u067E\u0644\u0648\u062F \u0641\u0627\u06CC\u0644 \u0635\u0648\u062A\u06CC \u0628\u0627 \u062E\u0637\u0627 \u0645\u0648\u0627\u062C\u0647 \u0634\u062F"));
@@ -3782,8 +3782,8 @@ async function apiSetDrillMusicVolume(volume, token) {
   if (!res.ok || !data.ok) throw new Error(data.error || tr("\u0630\u062E\u06CC\u0631\u0647 \u0627\u0646\u062C\u0627\u0645 \u0646\u0634\u062F"));
   return drParseMusic(data.music);
 }
-async function apiDeleteDrillMusic(token) {
-  const res = await apiFetch(`${API_BASE_URL}/drill-music`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+async function apiDeleteDrillMusic(token, slot = "") {
+  const res = await apiFetch(`${API_BASE_URL}/drill-music${slot}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
   if (res.status === 401) triggerAuthFailure();
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) throw new Error(data.error || tr("\u0630\u062E\u06CC\u0631\u0647 \u0627\u0646\u062C\u0627\u0645 \u0646\u0634\u062F"));
@@ -4535,7 +4535,6 @@ const RH_LEVELS = [
   { name: "\u0645\u062A\u0648\u0633\u0637", n: 6, max: 4, gap: 0.45, rest: 7 },
   { name: "\u067E\u06CC\u0634\u0631\u0641\u062A\u0647", n: 8, max: 4, gap: 0.36, rest: 10 }
 ];
-const RH_ICON = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 70 70"><rect width="70" height="70" rx="14" fill="#1a0a0c" stroke="#D91E2B" stroke-width="3"/><g fill="#F3EEE6"><circle cx="14" cy="35" r="5"/><circle cx="26" cy="35" r="5"/><circle cx="44" cy="35" r="5"/><circle cx="56" cy="35" r="5"/></g><path d="M10 52h50M10 18h50" stroke="#FF4A57" stroke-width="3" stroke-linecap="round"/></svg>');
 function rhShapes(n, max) {
   if (n === 0) return [[]];
   const out = [];
@@ -4565,6 +4564,8 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
   const [url, setUrl] = useState(null);
   const [msg, setMsg] = useState("");
   const [live, setLive] = useState(null);
+  const [music, setMusic] = useState(null);
+  const [paused, setPaused] = useState(false);
   const gate = useTrainGate();
   const R = useRef({ ctx: null, buf: null, lead: 0, timer: null, srcs: [] });
   const F = { fontFamily: "Vazirmatn, sans-serif" };
@@ -4574,6 +4575,12 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
     var _a2, _b2, _c, _d, _e, _f;
     const r = R.current;
     clearInterval(r.timer);
+    try {
+      r.mp && r.mp.close();
+    } catch {
+    }
+    r.mp = null;
+    setPaused(false);
     r.srcs.forEach((x) => {
       try {
         x.stop();
@@ -4604,8 +4611,16 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
     apiFetchDrillAudio().then((m) => {
       if (alive && m) setUrl(m[RH_CODE] || null);
     });
+    apiFetchDrillMusic("/rhythm").then((m) => {
+      if (alive && m) setMusic(m);
+    });
+    const vis = () => {
+      if (document.visibilityState === "hidden") pause();
+    };
+    document.addEventListener("visibilitychange", vis);
     return () => {
       alive = false;
+      document.removeEventListener("visibilitychange", vis);
       stop();
     };
   }, []);
@@ -4621,6 +4636,20 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
       window.__rhyBack = null;
     };
   }, []);
+  const pause = () => {
+    const r = R.current;
+    if (!r.ctx) return;
+    r.ctx.suspend();
+    r.mp && r.mp.pause();
+    setPaused(true);
+  };
+  const resume = () => {
+    const r = R.current;
+    if (!r.ctx) return;
+    r.ctx.resume();
+    r.mp && r.mp.start();
+    setPaused(false);
+  };
   const update = (patch) => {
     const next = { ...cfg, ...patch };
     setCfg(next);
@@ -4647,6 +4676,7 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
           if (now - start2 >= total) {
             phase = "done";
             clearInterval(r.timer);
+            r.mp && r.mp.fade && r.mp.fade(1500);
             setLive((x) => ({ ...x, phase, left: 0 }));
             return;
           }
@@ -4680,6 +4710,12 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
     const AC = window.AudioContext || window.webkitAudioContext;
     const ctx = new AC();
     ctx.resume();
+    const mp = music && music.url ? makeDrillMusic(music, () => ctx) : null;
+    if (mp) mp.prime();
+    const abort = () => {
+      mp && mp.close();
+      ctx.close();
+    };
     gate.run(async () => {
       var _a2, _b2, _c, _d, _e;
       const m = await apiFetchDrillAudio();
@@ -4691,11 +4727,16 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
           R.current.buf = await ctx.decodeAudioData(await res.arrayBuffer());
         } else R.current.buf = rhSynth(ctx);
       } catch {
-        ctx.close();
+        abort();
         gate.fail();
         return;
       }
       R.current.ctx = ctx;
+      R.current.mp = mp;
+      if (mp) {
+        mp.start();
+        mp.load();
+      }
       R.current.lead = rhLead(R.current.buf);
       try {
         (_d = (_c = (_b2 = (_a2 = window.Capacitor) == null ? void 0 : _a2.Plugins) == null ? void 0 : _b2.KeepAwake) == null ? void 0 : _c.keepAwake) == null ? void 0 : _d.call(_c);
@@ -4707,7 +4748,36 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
       }
       setLive({ phase: "prep", combo: null, hit: 0, left: cfg.min * 60, restLeft: 5 });
       loop();
-    }, () => ctx.close());
+    }, abort);
+  };
+  const pickMusic = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus";
+    input.onchange = async () => {
+      const f = input.files && input.files[0];
+      if (!f) return;
+      if (f.size > DR_MUSIC_MAX_BYTES) {
+        setMsg("\u062D\u062C\u0645 \u0622\u0647\u0646\u06AF \u0628\u06CC\u0634\u062A\u0631 \u0627\u0632 \u06F1\u06F5 \u0645\u06AF\u0627\u0628\u0627\u06CC\u062A\u0647");
+        return;
+      }
+      setMsg("\u062F\u0631 \u062D\u0627\u0644 \u0628\u0627\u0631\u06AF\u0630\u0627\u0631\u06CC \u0622\u0647\u0646\u06AF\u2026");
+      try {
+        setMusic(await apiUploadDrillMusic(f, authToken, "/rhythm"));
+        setMsg("\u0622\u0647\u0646\u06AF \u0630\u062E\u06CC\u0631\u0647 \u0634\u062F \u2713");
+      } catch (e) {
+        setMsg(e.message || "\u062E\u0637\u0627");
+      }
+    };
+    input.click();
+  };
+  const removeMusic = async () => {
+    try {
+      setMusic(await apiDeleteDrillMusic(authToken, "/rhythm"));
+      setMsg("\u0622\u0647\u0646\u06AF \u062D\u0630\u0641 \u0634\u062F");
+    } catch (e) {
+      setMsg(e.message || "\u062E\u0637\u0627");
+    }
   };
   const pick = () => {
     const input = document.createElement("input");
@@ -4737,13 +4807,22 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
   };
   if (live) {
     let n = 0;
-    return /* @__PURE__ */ React.createElement("div", { dir: APP_DIR, className: "fixed inset-0 flex flex-col items-center justify-between px-5 py-10", style: { zIndex: 60, background: "#0B0B0D", ...F, color: "#F3EEE6" } }, /* @__PURE__ */ React.createElement("div", { className: "text-4xl font-black" }, fmtMMSS(live.left)), /* @__PURE__ */ React.createElement("div", { className: "flex flex-col items-center gap-6" }, /* @__PURE__ */ React.createElement("div", { dir: "ltr", className: "flex flex-wrap justify-center gap-7" }, (live.combo || []).map((k, g) => /* @__PURE__ */ React.createElement("span", { key: g, className: "flex gap-2" }, Array.from({ length: k }, (_, i) => {
+    const total = cfg.min * 60;
+    const done = live.phase === "done";
+    const counting = live.phase === "prep" || live.phase === "rest";
+    const red = "#D91E2B";
+    const round = { width: 46, height: 46, borderRadius: 23, border: "2px solid #E3E1DC", background: "#fff", color: "#0B0B0D", fontSize: 18, fontWeight: 900 };
+    const big = { flex: 1, borderRadius: 16, padding: "14px 0", fontWeight: 900, fontSize: 16 };
+    return /* @__PURE__ */ React.createElement("div", { dir: APP_DIR, "data-testid": "rhythm-run", style: { ...F, position: "fixed", inset: 0, zIndex: 9999, background: "#FFFFFF", color: "#0B0B0D", display: "flex", flexDirection: "column", paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" } }, /* @__PURE__ */ React.createElement("style", null, "@keyframes rhPop{0%{transform:scale(1.35);opacity:0}100%{transform:scale(1);opacity:1}}"), /* @__PURE__ */ React.createElement("div", { style: { padding: "12px 16px 0" } }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between" }, /* @__PURE__ */ React.createElement("button", { onClick: stop, style: round, "aria-label": "exit" }, "\u2715"), /* @__PURE__ */ React.createElement("div", { dir: "ltr", style: { fontSize: 34, fontWeight: 900, letterSpacing: 2 } }, fmtMMSS(live.left)), /* @__PURE__ */ React.createElement("div", { style: { width: 46 } })), /* @__PURE__ */ React.createElement("div", { dir: "ltr", style: { height: 5, borderRadius: 3, background: "#EEECE8", marginTop: 12, overflow: "hidden" } }, /* @__PURE__ */ React.createElement("div", { style: { height: "100%", width: `${done ? 100 : (1 - live.left / total) * 100}%`, background: red } }))), /* @__PURE__ */ React.createElement("div", { className: "flex-1 flex flex-col items-center justify-center px-6", style: { gap: 18 } }, counting && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 20, fontWeight: 900, color: "#5B5961" } }, live.phase === "prep" ? tr("\u0622\u0645\u0627\u062F\u0647 \u0628\u0627\u0634\u2026") : tr("\u0645\u06A9\u062B")), /* @__PURE__ */ React.createElement("div", { key: live.phase + live.restLeft, dir: "ltr", style: { fontSize: "min(62vw, 36vh)", lineHeight: 1, fontWeight: 900, color: red, textShadow: "0 8px 0 rgba(217,30,43,0.18)", animation: "rhPop .3s ease-out" } }, live.restLeft)), live.phase === "play" && /* @__PURE__ */ React.createElement("div", { dir: "ltr", className: "flex flex-wrap justify-center", style: { gap: 30 } }, live.combo.map((k, g) => /* @__PURE__ */ React.createElement("span", { key: g, className: "flex", style: { gap: 10 } }, Array.from({ length: k }, (_, i) => {
       const on = n++ < live.hit;
-      return /* @__PURE__ */ React.createElement("span", { key: i, style: { width: 26, height: 26, borderRadius: 13, background: on ? "#FF4A57" : "#2a292e" } });
-    })))), /* @__PURE__ */ React.createElement("div", { className: "text-2xl font-black text-center" }, live.phase === "prep" ? `${tr("\u0622\u0645\u0627\u062F\u0647 \u0634\u0648")} ${live.restLeft}` : live.phase === "rest" ? `${tr("\u0645\u06A9\u062B")} ${live.restLeft}` : live.phase === "done" ? tr("\u062A\u0645\u0631\u06CC\u0646 \u062A\u0645\u0648\u0645 \u0634\u062F") : tr("\u0628\u0632\u0646!"))), /* @__PURE__ */ React.createElement("button", { onClick: stop, className: "w-full rounded-2xl py-4 text-lg font-black", style: { background: "#D91E2B", color: "#fff" } }, live.phase === "done" ? tr("\u0628\u0627\u0634\u0647") : tr("\u067E\u0627\u06CC\u0627\u0646 \u062A\u0645\u0631\u06CC\u0646")));
+      return /* @__PURE__ */ React.createElement("span", { key: i, style: { width: 38, height: 38, borderRadius: 19, background: on ? red : "#EEECE8", transform: on ? "scale(1.12)" : "none", transition: "transform .08s" } });
+    })))), live.phase === "play" && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 48, fontWeight: 900, color: red } }, tr("\u0628\u0632\u0646!")), done && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 28, fontWeight: 900 } }, tr("\u062A\u0645\u0631\u06CC\u0646 \u062A\u0645\u0627\u0645 \u0634\u062F!"))), /* @__PURE__ */ React.createElement("div", { className: "flex gap-3 px-6 pb-6" }, done ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { onClick: () => {
+      stop();
+      start();
+    }, style: { ...big, background: red, color: "#fff" } }, tr("\u062A\u06A9\u0631\u0627\u0631 \u062A\u0645\u0631\u06CC\u0646")), /* @__PURE__ */ React.createElement("button", { onClick: stop, style: { ...big, border: "2px solid #E3E1DC" } }, tr("\u0628\u0627\u0632\u06AF\u0634\u062A"))) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { onClick: paused ? resume : pause, style: { ...big, background: red, color: "#fff" } }, paused ? tr("\u0627\u062F\u0627\u0645\u0647") : "\u275A\u275A " + tr("\u062A\u0648\u0642\u0641")), paused && /* @__PURE__ */ React.createElement("button", { onClick: stop, style: { ...big, border: "2px solid #E3E1DC" } }, tr("\u062E\u0631\u0648\u062C")))));
   }
   const small = { ...F, borderRadius: 8, padding: "6px 12px", fontSize: 12, fontWeight: 800, background: "#F3EEE6", color: "#0B0B0D" };
-  return /* @__PURE__ */ React.createElement("div", { className: "flex-1 overflow-y-auto px-5 pt-3 pb-8", dir: APP_DIR, style: { ...F, color: "#F3EEE6" } }, gate.node, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-3" }, /* @__PURE__ */ React.createElement("button", { onClick: onBack, style: small }, tr("\u203A \u0628\u0627\u0632\u06AF\u0634\u062A")), /* @__PURE__ */ React.createElement("h1", { className: "text-lg font-black" }, tr("\u0634\u062F\u0648 \u0631\u06CC\u062A\u0645\u06CC\u06A9"))), /* @__PURE__ */ React.createElement("div", { className: "rounded-xl px-4 py-3 mb-3 text-sm leading-7", style: { background: "#17161A", border: "1px solid #D91E2B" } }, tr("\u0645\u0631\u0628\u06CC \u0628\u0627 \u0631\u06CC\u062A\u0645 \u06A9\u0641 \u0645\u06CC\u200C\u0632\u0646\u062F. \u0647\u0631 \u06A9\u0641 \u06CC\u06A9 \u062D\u0631\u06A9\u062A \u0627\u0633\u062A \u0648 \u0645\u06A9\u062B \u06A9\u0648\u062A\u0627\u0647\u060C \u062F\u0633\u062A\u0647\u200C\u0647\u0627 \u0631\u0627 \u0627\u0632 \u0647\u0645 \u062C\u062F\u0627 \u0645\u06CC\u200C\u06A9\u0646\u062F. \u0628\u0627 \u0647\u0645\u06CC\u0646 \u062A\u0639\u062F\u0627\u062F \u0648 \u0631\u06CC\u062A\u0645\u060C \u062A\u0631\u06A9\u06CC\u0628 \u062F\u0644\u062E\u0648\u0627\u0647 \u062E\u0648\u062F\u062A \u0631\u0627 \u0633\u0627\u06CC\u0647\u200C\u0632\u0646\u06CC \u06A9\u0646: \u0636\u0631\u0628\u0647\u060C \u062F\u0641\u0627\u0639 \u06CC\u0627 \u062C\u0627\u0628\u0647\u200C\u062C\u0627\u06CC\u06CC."), /* @__PURE__ */ React.createElement("div", { className: "mt-1", style: { color: "#F5C84B" } }, tr("\u0645\u062B\u0644\u0627\u064B \u062F\u0648 \u06A9\u0641\u060C \u0645\u06A9\u062B\u060C \u0633\u0647 \u06A9\u0641: \u062F\u0648 \u0636\u0631\u0628\u0647\u060C \u0645\u06A9\u062B\u060C \u0633\u0647 \u0636\u0631\u0628\u0647. \u0628\u0639\u062F \u0627\u0632 \u0647\u0631 \u062A\u0631\u06A9\u06CC\u0628 \u0628\u0647 \u06AF\u0627\u0631\u062F \u0628\u0631\u06AF\u0631\u062F \u0648 \u0628\u0631\u0627\u06CC \u0628\u0639\u062F\u06CC \u0622\u0645\u0627\u062F\u0647 \u0634\u0648."))), /* @__PURE__ */ React.createElement("div", { className: "flex gap-2 mb-3" }, RH_LEVELS.map((l, i) => /* @__PURE__ */ React.createElement("button", { key: l.name, onClick: () => update({ lv: i }), className: "flex-1 rounded-xl py-2.5 text-sm font-black", style: { ...F, background: cfg.lv === i ? "#D91E2B" : "#17161A", color: "#fff", border: "1px solid #3a3840" } }, tr(l.name), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10 } }, tr("{n} \u06A9\u062F", { n: l.n }))))), /* @__PURE__ */ React.createElement("div", { className: "flex flex-col gap-2 mb-4" }, /* @__PURE__ */ React.createElement(TimerStepper, { label: tr("\u0645\u062F\u062A \u062A\u0645\u0631\u06CC\u0646"), value: cfg.min, min: 1, max: 5, step: 1, format: (v) => tr("{n} \u062F\u0642\u06CC\u0642\u0647", { n: v }), onChange: (v) => update({ min: v }) }), /* @__PURE__ */ React.createElement(TimerStepper, { label: tr("\u0641\u0627\u0635\u0644\u0647\u200C\u06CC \u0628\u06CC\u0646 \u06A9\u0641\u200C\u0647\u0627"), value: Math.round(gap * 100), min: 25, max: 90, step: 5, format: (v) => tr("{n} \u062B\u0627\u0646\u06CC\u0647", { n: (v / 100).toFixed(2) }), onChange: (v) => setAt("gaps", v / 100) }), /* @__PURE__ */ React.createElement(TimerStepper, { label: tr("\u0645\u06A9\u062B \u0628\u0639\u062F \u0627\u0632 \u0647\u0631 \u062A\u0631\u06A9\u06CC\u0628"), value: rest, min: 5, max: 10, step: 1, format: (v) => tr("{n} \u062B\u0627\u0646\u06CC\u0647", { n: v }), onChange: (v) => setAt("rests", v) })), /* @__PURE__ */ React.createElement("button", { onClick: start, className: "w-full py-4 text-lg", style: { ...F, background: "#D91E2B", color: "#fff", borderRadius: 16, fontWeight: 900 } }, locked ? "\u{1F512} " + tr("\u062E\u0631\u06CC\u062F \u0627\u0634\u062A\u0631\u0627\u06A9") : "\u25B6 " + tr("\u0634\u0631\u0648\u0639 \u062A\u0645\u0631\u06CC\u0646")), isAdmin && /* @__PURE__ */ React.createElement("div", { className: "rounded-xl p-3 mt-4", style: { background: "#17161A", border: "1px dashed #F3EEE6" } }, /* @__PURE__ */ React.createElement("div", { className: "text-xs font-black mb-2" }, "\u0635\u062F\u0627\u06CC \u06A9\u0641 \u0632\u062F\u0646 (\u0641\u0642\u0637 \u0627\u062F\u0645\u06CC\u0646): ", url ? "\u0641\u0627\u06CC\u0644 \u0628\u0627\u0631\u06AF\u0630\u0627\u0631\u06CC \u0634\u062F\u0647" : "\u0647\u0646\u0648\u0632 \u0641\u0627\u06CC\u0644\u06CC \u0646\u06CC\u0633\u062A\u061B \u0635\u062F\u0627\u06CC \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u067E\u062E\u0634 \u0645\u06CC\u200C\u0634\u0647"), /* @__PURE__ */ React.createElement("div", { className: "flex gap-2" }, /* @__PURE__ */ React.createElement("button", { onClick: pick, style: small }, url ? "\u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646\u06CC" : "\u0628\u0627\u0631\u06AF\u0630\u0627\u0631\u06CC \u0635\u062F\u0627"), url && /* @__PURE__ */ React.createElement("button", { onClick: remove, style: small }, "\u062D\u0630\u0641")), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] mt-2" }, "\u0641\u0642\u0637 \u0635\u062F\u0627\u06CC \u06CC\u06A9 \u06A9\u0641 \u06A9\u0648\u062A\u0627\u0647 \u0628\u0630\u0627\u0631. ", msg)));
+  return /* @__PURE__ */ React.createElement("div", { className: "flex-1 overflow-y-auto px-5 pt-3 pb-8", dir: APP_DIR, style: { ...F, color: "#F3EEE6" } }, gate.node, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-3" }, /* @__PURE__ */ React.createElement("button", { onClick: onBack, style: small }, tr("\u203A \u0628\u0627\u0632\u06AF\u0634\u062A")), /* @__PURE__ */ React.createElement("h1", { className: "text-lg font-black" }, tr("\u0634\u062F\u0648 \u0631\u06CC\u062A\u0645\u06CC\u06A9"))), /* @__PURE__ */ React.createElement("div", { className: "rounded-xl px-4 py-3 mb-3 text-sm leading-7", style: { background: "#17161A", border: "1px solid #D91E2B" } }, tr("\u0645\u0631\u0628\u06CC \u0628\u0627 \u0631\u06CC\u062A\u0645 \u06A9\u0641 \u0645\u06CC\u200C\u0632\u0646\u062F. \u0647\u0631 \u06A9\u0641 \u06CC\u06A9 \u062D\u0631\u06A9\u062A \u0627\u0633\u062A \u0648 \u0645\u06A9\u062B \u06A9\u0648\u062A\u0627\u0647\u060C \u062F\u0633\u062A\u0647\u200C\u0647\u0627 \u0631\u0627 \u0627\u0632 \u0647\u0645 \u062C\u062F\u0627 \u0645\u06CC\u200C\u06A9\u0646\u062F. \u0628\u0627 \u0647\u0645\u06CC\u0646 \u062A\u0639\u062F\u0627\u062F \u0648 \u0631\u06CC\u062A\u0645\u060C \u062A\u0631\u06A9\u06CC\u0628 \u062F\u0644\u062E\u0648\u0627\u0647 \u062E\u0648\u062F\u062A \u0631\u0627 \u0633\u0627\u06CC\u0647\u200C\u0632\u0646\u06CC \u06A9\u0646: \u0636\u0631\u0628\u0647\u060C \u062F\u0641\u0627\u0639 \u06CC\u0627 \u062C\u0627\u0628\u0647\u200C\u062C\u0627\u06CC\u06CC."), /* @__PURE__ */ React.createElement("div", { className: "mt-1", style: { color: "#F5C84B" } }, tr("\u0645\u062B\u0644\u0627\u064B \u062F\u0648 \u06A9\u0641\u060C \u0645\u06A9\u062B\u060C \u0633\u0647 \u06A9\u0641: \u062F\u0648 \u0636\u0631\u0628\u0647\u060C \u0645\u06A9\u062B\u060C \u0633\u0647 \u0636\u0631\u0628\u0647. \u0628\u0639\u062F \u0627\u0632 \u0647\u0631 \u062A\u0631\u06A9\u06CC\u0628 \u0628\u0647 \u06AF\u0627\u0631\u062F \u0628\u0631\u06AF\u0631\u062F \u0648 \u0628\u0631\u0627\u06CC \u0628\u0639\u062F\u06CC \u0622\u0645\u0627\u062F\u0647 \u0634\u0648."))), /* @__PURE__ */ React.createElement("div", { className: "flex gap-2 mb-3" }, RH_LEVELS.map((l, i) => /* @__PURE__ */ React.createElement("button", { key: l.name, onClick: () => update({ lv: i }), className: "flex-1 rounded-xl py-2.5 text-sm font-black", style: { ...F, background: cfg.lv === i ? "#D91E2B" : "#17161A", color: "#fff", border: "1px solid #3a3840" } }, tr(l.name), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10 } }, tr("{n} \u06A9\u062F", { n: l.n }))))), /* @__PURE__ */ React.createElement("div", { className: "flex flex-col gap-2 mb-4" }, /* @__PURE__ */ React.createElement(TimerStepper, { label: tr("\u0645\u062F\u062A \u062A\u0645\u0631\u06CC\u0646"), value: cfg.min, min: 1, max: 5, step: 1, format: (v) => tr("{n} \u062F\u0642\u06CC\u0642\u0647", { n: v }), onChange: (v) => update({ min: v }) }), /* @__PURE__ */ React.createElement(TimerStepper, { label: tr("\u0641\u0627\u0635\u0644\u0647\u200C\u06CC \u0628\u06CC\u0646 \u06A9\u0641\u200C\u0647\u0627"), value: Math.round(gap * 100), min: 25, max: 90, step: 5, format: (v) => tr("{n} \u062B\u0627\u0646\u06CC\u0647", { n: (v / 100).toFixed(2) }), onChange: (v) => setAt("gaps", v / 100) }), /* @__PURE__ */ React.createElement(TimerStepper, { label: tr("\u0645\u06A9\u062B \u0628\u0639\u062F \u0627\u0632 \u0647\u0631 \u062A\u0631\u06A9\u06CC\u0628"), value: rest, min: 5, max: 10, step: 1, format: (v) => tr("{n} \u062B\u0627\u0646\u06CC\u0647", { n: v }), onChange: (v) => setAt("rests", v) })), /* @__PURE__ */ React.createElement("button", { onClick: start, className: "w-full py-4 text-lg", style: { ...F, background: "#D91E2B", color: "#fff", borderRadius: 16, fontWeight: 900 } }, locked ? "\u{1F512} " + tr("\u062E\u0631\u06CC\u062F \u0627\u0634\u062A\u0631\u0627\u06A9") : "\u25B6 " + tr("\u0634\u0631\u0648\u0639 \u062A\u0645\u0631\u06CC\u0646")), isAdmin && /* @__PURE__ */ React.createElement("div", { className: "rounded-xl p-3 mt-4", style: { background: "#17161A", border: "1px dashed #F3EEE6" } }, /* @__PURE__ */ React.createElement("div", { className: "text-xs font-black mb-2" }, "\u0635\u062F\u0627\u06CC \u06A9\u0641 \u0632\u062F\u0646 (\u0641\u0642\u0637 \u0627\u062F\u0645\u06CC\u0646): ", url ? "\u0641\u0627\u06CC\u0644 \u0628\u0627\u0631\u06AF\u0630\u0627\u0631\u06CC \u0634\u062F\u0647" : "\u0647\u0646\u0648\u0632 \u0641\u0627\u06CC\u0644\u06CC \u0646\u06CC\u0633\u062A\u061B \u0635\u062F\u0627\u06CC \u067E\u06CC\u0634\u200C\u0641\u0631\u0636 \u067E\u062E\u0634 \u0645\u06CC\u200C\u0634\u0647"), /* @__PURE__ */ React.createElement("div", { className: "flex gap-2" }, /* @__PURE__ */ React.createElement("button", { onClick: pick, style: small }, url ? "\u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646\u06CC" : "\u0628\u0627\u0631\u06AF\u0630\u0627\u0631\u06CC \u0635\u062F\u0627"), url && /* @__PURE__ */ React.createElement("button", { onClick: remove, style: small }, "\u062D\u0630\u0641")), /* @__PURE__ */ React.createElement("div", { className: "text-xs font-black mt-4 mb-2" }, "\u0622\u0647\u0646\u06AF \u067E\u0633\u200C\u0632\u0645\u06CC\u0646\u0647: ", music && music.url ? "\u0641\u0627\u06CC\u0644 \u0628\u0627\u0631\u06AF\u0630\u0627\u0631\u06CC \u0634\u062F\u0647" : "\u0646\u062F\u0627\u0631\u062F"), /* @__PURE__ */ React.createElement("div", { className: "flex gap-2" }, /* @__PURE__ */ React.createElement("button", { onClick: pickMusic, style: small }, music && music.url ? "\u062C\u0627\u06CC\u06AF\u0632\u06CC\u0646\u06CC \u0622\u0647\u0646\u06AF" : "\u0628\u0627\u0631\u06AF\u0630\u0627\u0631\u06CC \u0622\u0647\u0646\u06AF"), music && music.url && /* @__PURE__ */ React.createElement("button", { onClick: removeMusic, style: small }, "\u062D\u0630\u0641")), /* @__PURE__ */ React.createElement("div", { className: "text-[11px] mt-2" }, "\u0635\u062F\u0627\u06CC \u06A9\u0641 \u0628\u0627\u06CC\u062F \u0641\u0642\u0637 \u06CC\u06A9 \u06A9\u0641 \u06A9\u0648\u062A\u0627\u0647 \u0628\u0627\u0634\u0647. ", msg)));
 }
 function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, onSubscribe }) {
   const lockedSec = (id) => id !== "guard" && !isAdmin && !isPaid;
@@ -5090,7 +5169,7 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, onSubscribe })
     return /* @__PURE__ */ React.createElement("div", { className: "flex-1 overflow-y-auto px-5 pt-3 pb-10", dir: APP_DIR }, /* @__PURE__ */ React.createElement("div", { className: "flex items-center justify-between mb-3" }, backBtn(onBack), /* @__PURE__ */ React.createElement("h1", { style: { ...F, color: "#F3EEE6" }, className: "text-lg font-black flex items-center gap-2" }, /* @__PURE__ */ React.createElement(MenuDrillIcon, { className: "w-5 h-5", style: { color: "#8FD8FF" } }), tr("\u062A\u0645\u0631\u06CC\u0646\u0627\u062A \u067E\u06CC\u0634\u0631\u0641\u062A\u0647"))), /* @__PURE__ */ React.createElement(HmShortcuts, { items: [
       { key: "cond", ice: true, locked: !condOpen, label: tr("\u06A9\u0627\u0646\u062F\u06CC\u0634\u0646\u06CC\u0646\u06AF \u0628\u0648\u06A9\u0633"), img: "assets/prog-boxing.webp", onClick: () => condOpen ? setView("cond") : onSubscribe && onSubscribe() },
       { key: "callout", ice: true, label: tr("\u06A9\u0627\u0644\u200C\u0627\u0648\u062A \u0628\u0648\u06A9\u0633"), img: "assets/sc-drills.webp?v=37", onClick: () => setView("hub") },
-      { key: "rhythm", ice: true, label: tr("\u0634\u062F\u0648 \u0631\u06CC\u062A\u0645\u06CC\u06A9"), img: RH_ICON, onClick: () => setView("rhythm") }
+      { key: "rhythm", ice: true, label: tr("\u0634\u062F\u0648 \u0631\u06CC\u062A\u0645\u06CC\u06A9"), img: "assets/sc-rhythm.webp?v=43", onClick: () => setView("rhythm") }
     ] }));
   }
   if (view === "rhythm") {
