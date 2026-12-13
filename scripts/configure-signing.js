@@ -38,3 +38,15 @@ content = content.replace(/versionName\s+"[^"]*"/, `versionName "${versionName}"
 
 fs.writeFileSync(gradlePath, content);
 console.log(`build.gradle patched — versionCode=${versionCode} versionName=${versionName}`);
+
+// ۴- اجازه‌ی موقعیت مکانی برای بخش دویدن (GPS)
+const manifestPath = "android/app/src/main/AndroidManifest.xml";
+let manifest = fs.readFileSync(manifestPath, "utf8");
+if (!manifest.includes("ACCESS_FINE_LOCATION")) {
+  manifest = manifest.replace("</manifest>", `    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+</manifest>`);
+  fs.writeFileSync(manifestPath, manifest);
+}
