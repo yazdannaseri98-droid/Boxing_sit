@@ -4783,6 +4783,7 @@ function makeDrillAudio(urlMap, musicInfo) {
       beep(cat === "guard" ? 520 : cat === "move" ? 700 : 940, 0.14, 0.35);
     },
     tick() { beep(660, 0.07, 0.18); },
+    bell() { drBell(get()); },
     go() { beep(1040, 0.22, 0.3); },
     done() { beep(784, 0.18, 0.3); beep(988, 0.18, 0.3, 0.2); beep(1319, 0.34, 0.3, 0.4); },
     stop,
@@ -4819,8 +4820,10 @@ function MenuDrillIcon({ className, style }) {
 }
 
 // ---------- صفحه‌ی سفید تمرین ----------
-function DrillRun({ section, levelIdx, minutes, gap, sound, meaning, audio, onExit, onNetFail }) {
-  const lv = section === "guard" ? DR_GUARD : (typeof gap === "number" ? { ...DR_LEVELS[section][levelIdx], gap } : DR_LEVELS[section][levelIdx]);
+function DrillRun({ section, levelIdx, minutes, gap, rest, sound, meaning, audio, onExit, onNetFail }) {
+  const lv0 = section === "guard" ? DR_GUARD : (typeof gap === "number" ? { ...DR_LEVELS[section][levelIdx], gap } : DR_LEVELS[section][levelIdx]);
+  const lv = section === "guard" || !rest ? lv0 : { ...lv0, pause: rest };
+  const [restLeft, setRestLeft] = useState(null); // شمارش معکوس بعد از هر ترکیب
   const totalMs = (section === "guard" ? DR_GUARD.fixedMinutes : minutes) * 60000;
   const PREP_MS = 5000;
   const holdMs = section === "guard" ? 0 : 1500; // بعد از این مدت کد کمرنگ می‌شه (۰ = همیشه نمایان)
@@ -4862,6 +4865,7 @@ function DrillRun({ section, levelIdx, minutes, gap, sound, meaning, audio, onEx
     baseRef.current = 0;
     startRef.current = Date.now();
     setShown(null);
+    setRestLeft(null);
     setFaded(false);
     setClock(0);
     // ترکیب اول از قبل ساخته می‌شه تا پیش‌نویسش قبل از پخش کد اول دیده بشه
@@ -4944,7 +4948,14 @@ function DrillRun({ section, levelIdx, minutes, gap, sound, meaning, audio, onEx
     if (rt - st.nextAt > 1500) st.nextAt = rt; // اگه برنامه مدتی متوقف بوده، عقب‌افتاده‌ها پشت‌سرهم پخش نشن
     // پیش‌نویس ترکیب بعدی کمی قبل از شروعش جایگزین می‌شه (نه همون لحظه‌ی آخرین کد، تا پر شدن آخرین کد دیده بشه)
     if (st.swap && rt >= st.swap.at) { setDraft({ combo: st.swap.combo, i: -1 }); st.swap = null; }
+    if (st.bellAt && rt >= st.bellAt) { st.bellAt = 0; st.restEnd = st.nextAt; st.restSec = -1; if (soundRef.current) audio.bell(); }
+    if (st.restEnd) {
+      const sec = Math.ceil((st.restEnd - rt) / 1000);
+      if (sec <= 0) { st.restEnd = 0; setRestLeft(null); }
+      else if (sec !== st.restSec) { if (st.restSec !== -1 && soundRef.current) audio.tick(); st.restSec = sec; setRestLeft(sec); }
+    }
     while (st.nextAt <= rt) {
+      st.restEnd = 0; st.bellAt = 0; setRestLeft(null);
       if (!st.combo || st.i >= st.combo.length) {
         st.combo = drNextCombo(section, lv, st.prev, st.stats);
         st.prev = st.combo;
@@ -4957,7 +4968,10 @@ function DrillRun({ section, levelIdx, minutes, gap, sound, meaning, audio, onEx
       const d = audio.dur(code);
       st.i++;
       const firedAt = st.nextAt;
-      st.nextAt += Math.max(last ? lv.pause : lv.gap, d + (last ? 0.3 : 0.03)) * 1000;
+      if (last && n > 1) { // اول کد آخر کامل پخش بشه، بعد زنگ، بعد شمارش معکوس
+        st.bellAt = firedAt + Math.max(0.45, d + 0.15) * 1000;
+        st.nextAt = st.bellAt + lv.pause * 1000;
+      } else st.nextAt += Math.max(last ? lv.pause : lv.gap, d + (last ? 0.3 : 0.03)) * 1000;
       if (last) {
         st.combo = drNextCombo(section, lv, st.prev, st.stats);
         st.prev = st.combo;
@@ -5054,8 +5068,14 @@ function DrillRun({ section, levelIdx, minutes, gap, sound, meaning, audio, onEx
 
         {(mode === "run" || (mode === "paused" && !inPrep)) && (
           <>
+            {restLeft !== null && (
+              <div data-testid="rest-count" className="flex flex-col items-center">
+                <div style={{ fontSize: 30, fontWeight: 900, color: "#0B0B0D" }}>{tr("اجرا کن!")}</div>
+                <div dir="ltr" style={{ fontSize: Math.min(vp.h * 0.36, vp.w * 0.7), lineHeight: 1, fontWeight: 900, color: "#D91E2B" }}>{restLeft}</div>
+              </div>
+            )}
             {!shown && <div style={{ fontSize: 16, fontWeight: 700, color: "#8A8790" }}>{tr("گوش بده…")}</div>}
-            {shown && (
+            {shown && restLeft === null && (
               <div
                 key={shown.id}
                 dir="ltr"
@@ -5068,7 +5088,7 @@ function DrillRun({ section, levelIdx, minutes, gap, sound, meaning, audio, onEx
                 {shown.code}
               </div>
             )}
-            {shown && meaning && (
+            {shown && restLeft === null && meaning && (
               <div style={{ fontSize: 18, fontWeight: 800, color: "#5B5961", marginTop: 14, opacity: faded ? 0.15 : 1, transition: "opacity .45s", textAlign: "center", padding: "0 20px" }}>
                 {tr(DR_CODES[shown.code].fa)}
               </div>
@@ -5263,6 +5283,19 @@ function rhLead(buf) { // سکوت اول فایل رو رد کن تا ریتم 
   return i < d.length ? i / buf.sampleRate : 0;
 }
 
+// زنگِ «کد تموم شد، حالا اجرا کن» — با بوق‌های دیگه فرق داره
+function drBell(ctx) {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  [[880, 0.55], [1320, 0.3], [2217, 0.18]].forEach(([f, v]) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = f;
+    g.gain.setValueAtTime(v, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.8);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(t); o.stop(t + 0.85);
+  });
+}
 function rhTick(ctx) {
   const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
   o.frequency.value = 1000;
@@ -5358,7 +5391,11 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
           combo.forEach((k) => { for (let i = 0; i < k; i++) { times.push(t); playAt(t); t += gap; } t += 0.6; });
           phase = "play";
           until = times[times.length - 1] + 0.4;
-        } else { phase = "rest"; until = now + rest; }
+        } else { phase = "rest"; until = now + rest; ticked = Math.ceil(rest); drBell(r.ctx); }
+      }
+      if (phase === "rest" && r.ctx.state === "running") {
+        const n = Math.ceil(until - now);
+        if (n > 0 && n < ticked) { ticked = n; rhTick(r.ctx); }
       }
       setLive({ phase, combo, hit: times.filter((t) => t <= now).length, left: Math.max(0, total - Math.max(0, now - start)), restLeft: Math.ceil(until - now) });
     }, 50);
@@ -5470,7 +5507,7 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
         <div className="flex-1 flex flex-col items-center justify-center px-6" style={{ gap: 18 }}>
           {counting && (
             <>
-              <div style={{ fontSize: 20, fontWeight: 900, color: "#5B5961" }}>{live.phase === "prep" ? tr("آماده باش…") : tr("مکث")}</div>
+              <div style={{ fontSize: 20, fontWeight: 900, color: "#5B5961" }}>{live.phase === "prep" ? tr("آماده باش…") : tr("اجرا کن!")}</div>
               <div key={live.phase + live.restLeft} dir="ltr" style={{ fontSize: "min(62vw, 36vh)", lineHeight: 1, fontWeight: 900, color: red, textShadow: "0 8px 0 rgba(217,30,43,0.18)", animation: "rhPop .3s ease-out" }}>{live.restLeft}</div>
             </>
           )}
@@ -5513,6 +5550,7 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
       <div className="rounded-xl px-4 py-3 mb-3 text-sm leading-7" style={{ background: "#17161A", border: "1px solid #D91E2B" }}>
         {tr("مربی با ریتم کف می‌زند. هر کف یک حرکت است و مکث کوتاه، دسته‌ها را از هم جدا می‌کند. با همین تعداد و ریتم، ترکیب دلخواه خودت را سایه‌زنی کن: ضربه، دفاع یا جابه‌جایی.")}
         <div className="mt-1" style={{ color: "#F5C84B" }}>{tr("مثلاً دو کف، مکث، سه کف: دو ضربه، مکث، سه ضربه. بعد از هر ترکیب به گارد برگرد و برای بعدی آماده شو.")}</div>
+        <div className="mt-1" style={{ color: "#39FF88" }}>{tr("صدای زنگ یعنی کد تمام شد؛ حالا اجرا کن. شمارش معکوس، زمان اجرای توست.")}</div>
       </div>
       <div className="flex gap-2 mb-3">
         {RH_LEVELS.map((l, i) => (
@@ -5564,9 +5602,9 @@ const SH_COMBOS = ["J C HL C", "J J C HL", "J C UL C", "J SR HL C", "BL C HL C",
 const SH_MODES = [
   { name: "ضربه تکی", sub: "مبتدی", gap: 2.2, lo: 1, hi: 4, rest: 0,
     text: "هر بار فقط یک دایره روشن می‌شود. هدف، ساختن «شوک» در همان یک ضربه است. بعد از هر ضربه دستت را شل کن، به گارد برگرد و منتظر بوق بعدی بمان." },
-  { name: "اتصال شوک", sub: "دو ضربه همجنس", gap: 0.7, lo: 0.4, hi: 1.2, rest: 3,
+  { name: "اتصال شوک", sub: "دو ضربه همجنس", gap: 0.7, lo: 0.4, hi: 1.2, rest: 5,
     text: "دو ضربه همجنس پشت سر هم روشن می‌شوند. ضربه اول را بزن و مشتت را محکم نگه دار. با همان سرعت به گارد برگردان تا نیروی برگشت، چرخش لگن و ضربه دوم را پرتاب کند." },
-  { name: "حرفه‌ای", sub: "۴ تا ۸ ضربه", gap: 0.6, lo: 0.3, hi: 1, rest: 4,
+  { name: "حرفه‌ای", sub: "۴ تا ۸ ضربه", gap: 0.6, lo: 0.3, hi: 1, rest: 5,
     text: "ترکیب‌های ۴ تا ۸ ضربه‌ای. هر ضربه شوک کامل خودش را دارد و برگشت هر دست، ضربه بعدی را می‌سازد. اول دقیق بزن، بعد سرعت را بالا ببر. نفس را با هر ضربه کوتاه بیرون بده." },
 ];
 function shPick(mode, hooks, level, prev) {
@@ -5584,7 +5622,7 @@ function ShockBoard({ on, hooks }) {
   const lit = (k) => on === k;
   const label = { fontFamily: "Vazirmatn, sans-serif", fontWeight: 900, textAnchor: "middle", dominantBaseline: "middle" };
   return (
-    <svg viewBox="0 0 360 360" data-testid="shock-board" style={{ width: "100%", maxWidth: 420, maxHeight: "62vh", display: "block" }} direction="rtl">
+    <svg viewBox="0 0 360 360" data-testid="shock-board" style={{ width: "100%", maxWidth: 420, maxHeight: "46vh", display: "block" }} direction="rtl">
       <defs>
         <radialGradient id="shGlow"><stop offset="35%" stopColor="#39FF88" stopOpacity="0.95" /><stop offset="100%" stopColor="#39FF88" stopOpacity="0" /></radialGradient>
         <linearGradient id="shBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#1d1b20" /><stop offset="1" stopColor="#08080a" /></linearGradient>
@@ -5655,7 +5693,7 @@ function ShockScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
   const loop = () => {
     const r = R.current, total = cfg.min * 60;
     const start = r.ctx.currentTime + 5;
-    let until = start, phase = "prep", combo = [], times = [], ticked = 0, fired = 0;
+    let until = start, phase = "prep", combo = [], times = [], ticked = 0, fired = 0, bellAt = 0, restEnd = 0, restTick = 0;
     r.timer = setInterval(() => {
       const now = r.ctx.currentTime;
       if (phase === "prep" && now < until && r.ctx.state === "running") {
@@ -5667,13 +5705,21 @@ function ShockScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
         combo = shPick(cfg.mode, cfg.hooks, cfg.level, combo.join());
         times = combo.map((_, i) => now + 0.08 + i * gap);
         if (cfg.sound) times.forEach(beep);
+        bellAt = combo.length > 1 ? times[times.length - 1] + 0.6 : 0;
         fired += combo.length;
         phase = "play";
-        until = times[times.length - 1] + (cfg.mode === 0 ? gap : rest);
+        until = times[times.length - 1] + (cfg.mode === 0 ? gap : 0.6 + rest);
+      }
+      if (bellAt && now >= bellAt) { bellAt = 0; restEnd = until; restTick = Math.ceil(until - now); if (cfg.sound) drBell(r.ctx); }
+      if (now >= restEnd) restEnd = 0;
+      let restLeft = null;
+      if (restEnd) {
+        restLeft = Math.ceil(restEnd - now);
+        if (restLeft < restTick && r.ctx.state === "running") { restTick = restLeft; if (cfg.sound) rhTick(r.ctx); }
       }
       const i = times.filter((t) => t <= now).length - 1;
       const on = phase === "play" && i >= 0 && now - times[i] < Math.min(0.55, gap * 0.75) ? combo[i] : null;
-      setLive({ phase, combo, i, on, fired, left: Math.max(0, total - Math.max(0, now - start)), count: Math.ceil(until - now) });
+      setLive({ phase, combo, i, on, restLeft, fired, left: Math.max(0, total - Math.max(0, now - start)), count: Math.ceil(until - now) });
     }, 30);
   };
   const start = () => {
@@ -5738,10 +5784,17 @@ function ShockScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
           <ShockBoard on={live.on} hooks={cfg.hooks} />
           {live.phase === "prep" && <div className="absolute inset-0 flex items-center justify-center" style={{ background: "rgba(255,255,255,0.9)", color: red, fontSize: "min(62vw, 36vh)", fontWeight: 900 }} dir="ltr">{live.count}</div>}
           <div style={{ minHeight: 34, fontSize: 24, fontWeight: 900, color: done ? "#0B0B0D" : "#12914A" }}>
-            {done ? `تمرین تمام شد! ${live.fired} ضربه` : cfg.names && live.i >= 0 ? SH_T[live.combo[live.i]][0] : ""}
+            {done ? `تمرین تمام شد! ${live.fired} ضربه` : live.restLeft ? "" : cfg.names && live.i >= 0 ? SH_T[live.combo[live.i]][0] : ""}
           </div>
+          {!done && live.restLeft && (
+            <div data-testid="rest-count" className="text-center">
+              <div style={{ fontSize: 24, fontWeight: 900 }}>اجرا کن!</div>
+              <div dir="ltr" style={{ fontSize: "min(26vw, 14vh)", lineHeight: 1.1, fontWeight: 900, color: red }}>{live.restLeft}</div>
+              {cfg.names && <div style={{ fontSize: 13, fontWeight: 800, color: "#5B5961" }}>{live.combo.map((k) => SH_T[k][0]).join(" ← ")}</div>}
+            </div>
+          )}
           <div className="flex gap-2" dir="ltr" style={{ minHeight: 14 }}>
-            {!done && live.combo.length > 1 && live.combo.map((k, i) => <span key={i} style={{ width: 14, height: 14, borderRadius: 7, background: i <= live.i ? "#2BE070" : "#E3E1DC" }} />)}
+            {!done && !live.restLeft && live.combo.length > 1 && live.combo.map((k, i) => <span key={i} style={{ width: 14, height: 14, borderRadius: 7, background: i <= live.i ? "#2BE070" : "#E3E1DC" }} />)}
           </div>
         </div>
         <div className="flex gap-3 px-6 pb-6">
@@ -6218,6 +6271,8 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, accountId, onS
   useBackStep(["guard", "punch", "move", "mix"].includes(view), () => setView("hub"));
   useBackStep(Boolean(run), () => exitRun());
   const gate = useTrainGate();
+  const [restSec, setRestSec] = useState(5); // مکث بعد از هر ترکیب
+  useEffect(() => { AppStorage.get("drill-rest").then((v) => { if (Number(v)) setRestSec(Number(v)); }); }, []);
   const [loaded, setLoaded] = useState(false);
   const [audioMap, setAudioMap] = useState(null); // فایل‌های صوتی آپلودشده‌ی ادمین
   const [busyCode, setBusyCode] = useState("");
@@ -6555,7 +6610,7 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, accountId, onS
       <div className="flex-1 overflow-y-auto px-5 pt-3 pb-8" dir={APP_DIR}>
         {gate.node}
         {run && (
-          <DrillRun section={run.section} levelIdx={run.lv} minutes={run.min} gap={run.gap} sound={cfg.sound} meaning={cfg.meaning} audio={run.audio} onExit={exitRun} onNetFail={() => { exitRun(); gate.fail(); }} />
+          <DrillRun section={run.section} levelIdx={run.lv} minutes={run.min} gap={run.gap} sound={cfg.sound} meaning={cfg.meaning} audio={run.audio} rest={restSec} onExit={exitRun} onNetFail={() => { exitRun(); gate.fail(); }} />
         )}
         <div className="flex items-center justify-between mb-3">
           {backBtn(() => setView("hub"))}
@@ -6627,6 +6682,7 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, accountId, onS
             {/* سرعت پخش پشت‌سرهم کدها داخل ترکیب (برای هر سطح جداگانه ذخیره می‌شه) */}
             {lvCfg.n > 1 && (
               <div className="rounded-xl px-3 py-2.5 mt-2" style={{ background: "#17161A", border: "1px solid #2c2a31" }}>
+                <TimerStepper label={tr("مکث بعد از هر ترکیب")} value={restSec} min={3} max={10} step={1} format={(v) => tr("{n} ثانیه", { n: v })} onChange={(v) => { setRestSec(v); AppStorage.set("drill-rest", String(v)); }} />
                 <TimerStepper label={tr("فاصله‌ی بین کدها")} value={Math.round(curGap * 10)} min={Math.round(DR_GAP_MIN * 10)} max={Math.round(DR_GAP_MAX * 10)} step={1} format={(v) => (v / 10).toFixed(1)} onChange={(v) => setGap(drClampGap(v / 10))} />
                 <div className="flex items-center justify-between gap-2 mt-2">
                   <span style={{ ...F, color: "#8A8790" }} className="text-[11px] leading-5">{tr("عدد بر حسب ثانیه است؛ − یعنی تندتر.")}</span>
@@ -8789,7 +8845,7 @@ async function apiDeleteExerciseVideo(key, token) {
 
 // ویدیوی تکرارشونده‌ی یه حرکت (بی‌صدا، خودکار، حلقه‌ای)
 function ExerciseClip({ name, exVideos, height = 170 }) {
-  const url = exVideos && exVideos[pgKey(name)];
+  const url = exVideos && (exVideos[pgKey(exKeyName(name))] || exVideos[pgKey(name)]);
   if (!url) return null;
   return (
     <video key={url} src={url} autoPlay loop muted playsInline preload="auto" controlsList="nodownload noplaybackrate" disablePictureInPicture
@@ -8803,7 +8859,7 @@ function ExerciseVideoAdmin({ names, exVideos, authToken, onChanged }) {
   const [err, setErr] = useState("");
   const uniq = [];
   const seen = new Set();
-  names.forEach((n) => { const k = pgKey(n); if (!seen.has(k)) { seen.add(k); uniq.push({ k, label: pgCore(n) || n }); } });
+  names.forEach((raw) => { const n = exKeyName(raw); const k = pgKey(n); if (!seen.has(k)) { seen.add(k); uniq.push({ k, label: pgCore(n) || n }); } });
   const pick = (k) => {
     const input = document.createElement("input");
     input.type = "file"; input.accept = "video/*";
@@ -9071,7 +9127,7 @@ const PG_MORE = [
     pgL("نردبان استقامت", "متوسط", "۱۰ برپی،۲۰ اسکات،۳۰ کوهنورد،۴۰ جامپینگ‌جک،۳۰ کوهنورد،۲۰ اسکات،۱۰ برپی", "بدون توقف؛ زمانت را ثبت کن.", 30),
     pgI("دوچرخه/تردمیل تناوبی", "متوسط", 60, 60, 10, "دوچرخه یا تردمیل تند", "۱ دقیقه سخت، ۱ دقیقه آرام؛ اول ۵ دقیقه گرم کن."),
   ] },
-  { id: "power", img: "assets/prog-bodybuilding.webp", icon: "🏋️", title: "قدرت و استقامت", desc: "عضله‌ای که هم قوی باشد هم دیر خسته شود.", programs: [
+  { id: "power", img: "assets/prog-calisthenics.webp", icon: "🏋️", title: "قدرت و استقامت", desc: "عضله‌ای که هم قوی باشد هم دیر خسته شود.", programs: [
     pgL("پایه‌ی قدرت بدون وسیله", "مبتدی", "۳×۱۲ اسکات،۳×۸ شنا،۳×۱۰ لانج هر پا،۳×۱۲ پل باسن،۳×۱۰ سوپرمن،۳×۳۰ ثانیه پلانک", "هر هفته ۱–۲ تکرار اضافه کن."),
     pgI("سیرکویت قدرتی", "متوسط", 40, 20, 4, "اسکات پرشی،شنا،لانج متناوب،دیپ صندلی،پلانک لمس شانه", "۴ دور کامل."),
     pgL("قدرت کامل هالتر A", "متوسط", "۵×۵ اسکات،۵×۵ پرس سینه،۵×۵ زیربغل هالتر،۳×۴۵ ثانیه پلانک", "با B یک روز در میان؛ هر جلسه ۲.۵ کیلو اضافه.", 150),
@@ -9099,6 +9155,117 @@ const PG_MORE = [
 PG_MORE.forEach((c) => c.programs.forEach((p, i) => { p.id = c.id + "-" + i; }));
 PG_DATA.push(...PG_MORE);
 
+// ---- بدون دستگاه و هالتر ----
+const NO_GYM = /هالتر|سیم‌کش|پرس پا|لت‌پول|لت از جلو|جلو پا(?! )|جلو پا$|پشت پا|هیپ‌تراست|فلای سینه|ابداکشن|قایقی|ف[ِ]?یس‌پول|ساق ایستاده|اسمیت|دستگاه|تردمیل|دوچرخه یا/;
+const isGymEx = (n) => NO_GYM.test(n) || (/ددلیفت|پرس سینه|پرس بالا ?سینه|پرس سرشانه|اسکات هالتر/.test(n) && !/دمبل|کتل|بطری/.test(n));
+function removeGymPrograms() {
+  const i = PG_DATA.findIndex((c) => c.id === "bodybuilding");
+  if (i >= 0) PG_DATA.splice(i, 1);
+  PG_DATA.forEach((c) => {
+    c.programs = c.programs.filter((p) => {
+      const all = p.items || p.blocks?.flatMap((b) => b.ex) || [];
+      if (/باشگاه|هالتر|تردمیل/.test(p.name) || (all.length && all.filter(isGymEx).length * 3 >= all.length)) return false;
+      if (p.items) p.items = p.items.filter((x) => !isGymEx(x));
+      if (p.blocks) p.blocks = p.blocks.map((b) => ({ ...b, ex: b.ex.filter((x) => !isGymEx(x)) })).filter((b) => b.ex.length);
+      return true;
+    });
+  });
+}
+// ---- یک اسم واحد برای هر حرکت (برای فیلم‌برداری) ----
+const EX_ALIAS = { "نشر از جانب": "نشر جانب با دمبل", "نشر از جانب با دمبل": "نشر جانب با دمبل", "نشر جانب با بطری": "نشر جانب با بطری آب", "گابلت اسکات": "اسکات گابلت", "ردیف خم": "ردیف خم دمبل", "جلوبازو": "جلو بازو دمبل", "شراگ شانه": "شراگ دمبل", "سوئینگ": "سوئینگ کتل‌بل", "لانج": "لانج عقب", "درجا زدن": "درجا دویدن", "سایه‌بوکس خیلی": "سایه‌بوکس", "دددباگ": "ددباگ", "دیوار‌نشین": "دیوارنشین", "اسکات وزن بدن": "اسکات", "اسکات هوایی": "اسکات", "اسکات آرام": "اسکات", "دیپ صندلی": "دیپ روی صندلی", "دراز و نشست دوچرخه": "دراز و نشست دوچرخه‌ای", "دوچرخه": "دراز و نشست دوچرخه‌ای", "پلانک پهلو راست": "پلانک کناری راست", "پلانک پهلو چپ": "پلانک کناری چپ", "پلانک لمس شانه": "پلانک با لمس شانه", "بالا آوردن زانو": "زانو بالا", "زانو بلند": "زانو بالا", "پرش اسکات": "اسکات پرشی", "طناب": "طناب‌زنی", "پرش طناب دوبل": "طناب دوبل", "دابل‌آندر یا تک سریع": "طناب دوبل", "دراز و نشست V": "V-up", "جلو بازو": "جلو بازو دمبل", "پشت بازو": "پشت بازو پشت‌سر دمبل", "پرس سرشانه": "پرس سرشانه دمبل", "کشش پشت": "کشش پشت (گربه-گاو)", "گربه و گاو": "کشش پشت (گربه-گاو)", "کشش شانه و سینه": "کشش شانه", "تنفس عمیق": "تنفس و ریکاوری", "شنا استاندارد": "شنا", "برپی کامل": "برپی" };
+function exBase(name) {
+  let c = pgCore(name).replace(/^[×x]\s*/, "").replace(/^(هر پا)\s*/, "").replace(/ هر پا$/, "");
+  if (c.startsWith("راند نمونه:")) return c;
+  if (c.startsWith("ترکیب")) return "راند نمونه: ترکیب‌زنی";
+  c = c.split("←")[0].replace(/( -)+$/, "").replace(" - ", " ").trim();
+  if (c.startsWith("راند")) {
+    const kind = ["ریتمیک", "سرعتی", "استقامتی", "همه‌چی", "کار پا", "چرخش دور", "دفاع", "ضربات بدن", "قدرت"].find((k) => c.includes(k));
+    return "راند نمونه: " + ({ "همه‌چی": "تمام قدرت", "چرخش دور": "کار پا" }[kind] || kind || "ترکیب‌زنی");
+  }
+  const test = c.match(/^تست (شنا|اسکات|پلانک|طناب)/);
+  if (test) c = test[1];
+  c = EX_ALIAS[c] || c;
+  if (c.includes("(")) return c;
+  c = c.replace(/ (خیلی سبک|سریع|آرام|سبک|با مکث|آهسته|روی ریتم موزیک)$/, (m) => (/^(دوی|دویدن|گرم‌کردن|سرد کردن|پیاده‌روی|راه)/.test(c) ? m : ""));
+  return EX_ALIAS[c] || c;
+}
+const exKeyName = (n) => (exBase(n).includes("(") ? exBase(n).replace(/[()]/g, "") : exBase(n));
+function allExerciseNames() {
+  const set = new Set();
+  const scan = (p) => [...(p.items || []), ...(p.blocks || []).flatMap((b) => b.ex)].forEach((x) => set.add(exKeyName(x)));
+  PG_DATA.filter((c) => c.id !== "running").forEach((c) => c.programs.forEach(scan));
+  for (const track of ["strength", "aerobic", "endurance", "fitness", "stamina", "power"])
+    for (const level of [0, 1, 2]) for (const goal of ["fit", "fatloss", "muscle", "fight"]) for (const equip of ["none", "gym"]) for (const gender of ["m", "f"]) for (const freq of [2, 3, 7])
+      for (let n = 1; n <= 100; n++) jrBuildDay({ track, level, goal, equip, gender, freq, minutes: 90 }, n).blocks?.forEach((b) => b.program && scan(b.program));
+  return [...set].filter(Boolean).sort((a, b) => a.localeCompare(b, "fa"));
+}
+function ExerciseLibrary({ authToken }) {
+  const [open, setOpen] = useState(false);
+  const [vids, setVids] = useState({});
+  const names = useMemo(() => (open ? allExerciseNames() : []), [open]);
+  useBackStep(open, () => setOpen(false));
+  useEffect(() => { if (open) apiFetchExerciseVideos().then((m) => m && setVids(m)); }, [open]);
+  return (
+    <div className="mb-3">
+      <button onClick={() => setOpen(!open)} data-testid="ex-library" className="w-full rounded-xl py-3 text-sm font-black" style={{ ...JR_FONT, background: "#17161A", color: "#F3EEE6", border: "1px dashed #4DA3FF" }}>🎥 ویدیوی همه‌ی حرکت‌ها (ادمین){open ? ` — ${names.filter((n) => vids[pgKey(n)]).length} از ${names.length}` : ""}</button>
+      {open && <ExerciseVideoAdmin names={names} exVideos={vids} authToken={authToken} onChanged={(k, url) => setVids((v) => ({ ...v, [k]: url ? toAbsoluteVideoUrl(url) : undefined }))} />}
+    </div>
+  );
+}
+
+// ---- تنظیمات دقیق‌تر برنامه‌ی مسیر ----
+const JR_MORE = {
+  intensity: ["شدت تمرین", [["light", "سبک"], ["normal", "معمولی"], ["hard", "سنگین"]]],
+  restPref: ["استراحت بین ست‌ها", [["short", "کوتاه"], ["normal", "معمولی"], ["long", "بلند"]]],
+  focus: ["تمرکز اضافه", [["none", "متعادل"], ["upper", "بالاتنه"], ["lower", "پا و باسن"], ["core", "شکم و مرکز"]]],
+};
+const JR_LIMITS = [["knee", "زانو", /پرش|پرشی|لانج|تک‌پا|برپی|جامپ|زانو بالا|دویدن|دوی|جهشی/], ["back", "کمر", /ددلیفت|سوپرمن|برپی|دراز و نشست|V-up|چرخش روسی|بالا آوردن پا|سوئینگ/], ["shoulder", "شانه", /شنا|دیپ|پرس|بارفیکس|پلانک|نشر/], ["wrist", "مچ دست", /شنا|دیپ|برپی|پلانک|کوهنورد/]];
+const JR_FOCUS = { upper: ["شنا", "ردیف با حوله", "دیپ روی صندلی"], lower: ["اسکات", "پل باسن", "لانج عقب"], core: ["پلانک", "ددباگ", "چرخش روسی"] };
+function jrPersonal(cfg, blocks) {
+  const limits = JR_LIMITS.filter(([id]) => (cfg.limits || []).includes(id));
+  const safe = (x) => limits.reduce((v, [id, , rx]) => (rx.test(v) ? (id === "back" ? "ددباگ" : "پل باسن") : v), x);
+  const uniq = (a) => [...new Set(a)];
+  const step = cfg.intensity === "hard" ? 1 : cfg.intensity === "light" ? -1 : 0;
+  const rest = cfg.restPref === "short" ? 0.7 : cfg.restPref === "long" ? 1.4 : 1;
+  const sets = (x) => (step ? x.replace(/^([۰-۹])(×)/, (m, d, t) => "۰۱۲۳۴۵۶۷۸۹"[Math.max(1, Math.min(8, "۰۱۲۳۴۵۶۷۸۹".indexOf(d) + step))] + t) : x);
+  const list = [...blocks];
+  if (JR_FOCUS[cfg.focus]) list.splice(list.length - 1, 0, { title: "تمرکز اضافه", minutes: 6, program: { id: "jr-focus", name: "تمرکز اضافه", mode: "list", rest: 45, items: JR_FOCUS[cfg.focus].map((x) => "۳×۱۲ " + x) } });
+  return list.map((b) => {
+    const p = b.program;
+    if (!p) return b;
+    return { ...b, program: { ...p,
+      ...(p.items && { items: uniq(p.items.map((x) => sets(limits.length ? safe(x) : x))) }),
+      ...(p.rest > 0 && { rest: Math.round(p.rest * rest) }),
+      ...(p.blocks && { blocks: p.blocks.map((k) => ({ ...k, ex: limits.length ? uniq(k.ex.map(safe)) : k.ex, ...(k.rounds && { rounds: Math.max(1, k.rounds + step) }), ...(k.rest > 0 && { rest: Math.round(k.rest * rest) }) })) }),
+    } };
+  });
+}
+function JrMore({ cfg, setOpt }) {
+  const chip = (on) => ({ ...JR_FONT, background: on ? "#4DA3FF" : "#0B0B0D", color: on ? "#fff" : "#CFC9BF", border: `1px solid ${on ? "#4DA3FF" : "#3a3940"}` });
+  const head = (t) => <div style={{ ...JR_FONT, color: "#E8B33D" }} className="text-[11px] font-black mb-1.5">{t}</div>;
+  const age = cfg.age || 25, h = cfg.height || 175, w = cfg.weight || 70;
+  const bmi = w / (h / 100) ** 2, hr = 220 - age;
+  const limits = cfg.limits || [];
+  return (
+    <div className="flex flex-col gap-3">
+      {Object.entries(JR_MORE).map(([k, [title, opts]]) => (
+        <div key={k}>{head(title)}<div className="flex flex-wrap gap-1.5">{opts.map(([v, l]) => <button key={v} onClick={() => setOpt(k, v)} className="rounded-full px-3 py-1.5 text-xs font-bold" style={chip((cfg[k] || opts[k === "focus" ? 0 : 1][0]) === v)}>{l}</button>)}</div></div>
+      ))}
+      <div>{head("محدودیت یا درد (حرکت‌های پرفشارش جایگزین می‌شن)")}<div className="flex flex-wrap gap-1.5">{JR_LIMITS.map(([id, l]) => <button key={id} data-testid={"limit-" + id} onClick={() => setOpt("limits", limits.includes(id) ? limits.filter((x) => x !== id) : [...limits, id])} className="rounded-full px-3 py-1.5 text-xs font-bold" style={chip(limits.includes(id))}>{l}</button>)}</div></div>
+      <TimerStepper label="سن" value={age} min={12} max={75} step={1} onChange={(v) => setOpt("age", v)} />
+      <TimerStepper label="قد (سانتی‌متر)" value={h} min={130} max={215} step={1} onChange={(v) => setOpt("height", v)} />
+      <TimerStepper label="وزن (کیلو)" value={w} min={35} max={160} step={1} onChange={(v) => setOpt("weight", v)} />
+      <div className="rounded-xl p-3 text-[11px] leading-6" data-testid="jr-stats" style={{ ...JR_FONT, color: "#F3EEE6", background: "#0B0B0D", border: "1px solid #3a3940" }}>
+        شاخص توده‌ی بدنی: <b>{bmi.toFixed(1)}</b> ({bmi < 18.5 ? "کم‌وزن" : bmi < 25 ? "طبیعی" : bmi < 30 ? "اضافه‌وزن" : "بالا"}) — برای ورزشکار عضلانی دقیق نیست.<br />
+        ضربان هدف چربی‌سوزی: <b>{Math.round(hr * 0.6)} تا {Math.round(hr * 0.7)}</b> • هوازی: <b>{Math.round(hr * 0.7)} تا {Math.round(hr * 0.85)}</b><br />
+        کالری تقریبی هر جلسه: <b>{Math.round((6 * 3.5 * w / 200) * (cfg.minutes || 45))}</b> • حجم هفته: <b>{(Number(cfg.freq) === 7 ? 6 : Number(cfg.freq) || 3) * (cfg.minutes || 45)}</b> دقیقه
+        {(limits.length > 0 || age < 16 || age > 55) && <div style={{ color: "#F5A524" }}>قبل از شروع با پزشک یا مربی مشورت کن؛ جایگزینی خودکار جای تشخیص پزشکی را نمی‌گیرد.</div>}
+      </div>
+    </div>
+  );
+}
+
+removeGymPrograms();
 const PG_FREE = ["tabata"];
 PG_DATA.forEach((c, i) => { c.color = ["#D91E2B", "#4DA3FF", "#F3EEE6"][i % 3]; });
 
@@ -9427,7 +9594,8 @@ function ProgramsScreen({ onBack, isAdmin, authToken, plan, onSubscribe, initial
       </div>
       <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-xl font-black mb-1">برنامه‌های تمرینی</div>
       <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-xs leading-6 mb-4">سیستم تمرینی مورد نظرت رو انتخاب کن و با تایمر همراه تمرین کن.</div>
-      <div className="grid grid-cols-2 gap-3">
+      {isAdmin && <ExerciseLibrary authToken={authToken} />}
+        <div className="grid grid-cols-2 gap-3">
         {PG_DATA.filter((c) => c.id !== "boxing").map((c) => (
           <button key={c.id} onClick={() => (canOpen(c) ? setCat(c) : setLockedCat(c))} className="relative rounded-2xl p-3.5 text-center flex flex-col items-center justify-center gap-2" style={{ minHeight: 190, opacity: canOpen(c) ? 1 : 0.85, background: `linear-gradient(145deg, color-mix(in srgb, ${c.color} 15%, #17161A), #17161A 70%)`, border: `1px solid ${c.color}`, boxShadow: `0 0 16px ${c.color}55, inset 0 0 14px ${c.color}18` }}>
             {c.img ? (
@@ -9486,28 +9654,16 @@ const JR_POOL = {
     shoulder: ["نشر جانب با بطری آب", "شنا پایک", "چرخش شانه با حوله", "شراگ با کیف"],
   },
   gym: {
-    push: [
-      ["پرس سینه دمبل", "پرس بالا سینه دمبل", "پرس سرشانه دمبل", "نشر از جانب", "پشت بازو سیم‌کش"],
-      ["پرس سینه هالتر", "پرس بالا سینه دمبل", "پرس سرشانه هالتر", "نشر از جانب", "دیپ", "پشت بازو سیم‌کش"],
-      ["پرس سینه هالتر", "پرس بالا سینه هالتر", "پرس سرشانه ایستاده", "نشر از جانب سیم‌کش", "دیپ با وزنه", "فلای سینه"],
-    ],
-    pull: [
-      ["لت‌پول", "زیربغل سیم‌کش", "فِیس‌پول", "جلو بازو دمبل"],
-      ["لت‌پول", "زیربغل هالتر خم", "زیربغل سیم‌کش", "فِیس‌پول", "جلو بازو هالتر"],
-      ["بارفیکس", "زیربغل هالتر خم", "ردیف تک‌دست دمبل", "فِیس‌پول", "جلو بازو چکشی", "شراگ"],
-    ],
-    legs: [
-      ["اسکات گابلت", "پرس پا", "رومانیایی ددلیفت با دمبل", "لانج دمبل", "ساق پا"],
-      ["اسکات هالتر", "پرس پا", "رومانیایی ددلیفت", "لانج دمبل", "جلو پا", "پشت پا"],
-      ["اسکات هالتر", "ددلیفت", "پرس پا", "لانج واکینگ با دمبل", "پشت پا", "ساق پا"],
-    ],
-    glute: ["هیپ‌تراست", "اسکات سومو", "کیک‌بک سیم‌کش", "رومانیایی ددلیفت", "پل باسن با هالتر"],
-    shoulder: ["نشر از جانب سیم‌کش", "پرس سرشانه دمبل", "نشر خم به عقب", "شراگ دمبل"],
+    push: [["پرس سینه دمبل", "پرس سرشانه دمبل", "نشر از جانب با دمبل", "پشت بازو پشت‌سر دمبل", "شنا"], ["پرس سینه دمبل", "پرس بالا سینه دمبل", "پرس سرشانه دمبل", "نشر از جانب با دمبل", "دیپ", "شنا الماسی"], ["پرس بالا سینه دمبل", "پرس سرشانه دمبل", "دیپ با وزنه", "قفسه سینه دمبل", "شنا پایه‌بلند", "نشر از جانب با دمبل"]],
+    pull: [["ردیف تک‌دست دمبل", "ردیف خم دمبل", "جلو بازو دمبل", "نشر خم به عقب"], ["ردیف تک‌دست دمبل", "بارفیکس", "ردیف خم دمبل", "نشر خم به عقب", "جلو بازو چکشی"], ["بارفیکس", "ردیف تک‌دست دمبل", "ردیف خم دمبل", "جلو بازو چکشی", "شراگ دمبل"]],
+    legs: [["اسکات گابلت", "لانج دمبل", "رومانیایی ددلیفت با دمبل", "پل باسن", "ساق پا ایستاده"], ["اسکات گابلت", "اسکات بلغاری", "رومانیایی ددلیفت با دمبل", "لانج دمبل", "پل باسن تک‌پا"], ["اسکات بلغاری", "لانج واکینگ با دمبل", "رومانیایی ددلیفت با دمبل", "اسکات گابلت", "ساق پا تک‌پا"]],
+    glute: ["پل باسن با دمبل", "اسکات سومو", "کیک‌بک چهارنقطه", "رومانیایی ددلیفت با دمبل", "پل باسن تک‌پا"],
+    shoulder: ["نشر از جانب با دمبل", "پرس سرشانه دمبل", "نشر خم به عقب", "شراگ دمبل"],
   },
 };
 const JR_POWER = {
   none: ["شنا انفجاری", "اسکات پرشی", "برپی", "پرش روی پله/جعبه", "چرخش پرتاب کیف شنی"],
-  gym: ["پرتاب توپ مدیسین به دیوار", "سوئینگ کتل‌بل", "اسکات پرشی سبک", "چرخش مدیسین‌بال (پرتاب چرخشی)", "ددلیفت سبک سریع"],
+  gym: ["پرتاب توپ مدیسین به دیوار", "سوئینگ کتل‌بل", "اسکات پرشی سبک", "چرخش مدیسین‌بال (پرتاب چرخشی)"],
 };
 const JR_CORE = [
   ["پلانک", "دراز و نشست دوچرخه‌ای", "بالا آوردن پا", "پلانک کناری راست", "پلانک کناری چپ", "دددباگ (Dead Bug)"],
@@ -9814,6 +9970,7 @@ function jrBuildDay(cfgIn, n) {
   });
   blocks.push(jrCool());
   if (JR_NOBOX.includes(cfg.track)) blocks.forEach((b, i) => { blocks[i] = jrNoBox(b); });
+  blocks.splice(0, blocks.length, ...jrPersonal(cfg, blocks));
   const mains = blocks.slice(1, -1);
   const title = mains.map((b) => b.title).slice(0, 2).join(" + ");
   const phases = ["پایه‌ریزی", "ساخت", "تشدید", "اوج"];
@@ -9836,11 +9993,11 @@ function jrNodes() {
 const JR_STORE = "journey_v1";
 const JR_OPTS = {
   level: [[0, "مبتدی"], [1, "متوسط"], [2, "پیشرفته"]],
-  track: [["strength", "بوکس + بدنسازی"], ["aerobic", "بوکس هوازی"], ["endurance", "بوکس استقامتی"], ["fitness", "تناسب اندام (بدون بوکس)"], ["stamina", "استقامت (بدون بوکس)"], ["power", "قدرت و استقامت (بدون بوکس)"]],
+  track: [["strength", "بوکس + قدرتی"], ["aerobic", "بوکس هوازی"], ["endurance", "بوکس استقامتی"], ["fitness", "تناسب اندام (بدون بوکس)"], ["stamina", "استقامت (بدون بوکس)"], ["power", "قدرت و استقامت (بدون بوکس)"]],
   freq: [[7, "هر روز"], [3, "۳ روز در هفته"], [2, "۲ روز در هفته"]],
   gender: [["m", "مرد"], ["f", "زن"]],
   goal: [["fit", "تناسب اندام"], ["fatloss", "چربی‌سوزی"], ["muscle", "عضله‌سازی"], ["fight", "آمادگی مسابقه"]],
-  equip: [["none", "بدون وسیله (خونه)"], ["gym", "باشگاه / وزنه"]],
+  equip: [["none", "بدون وسیله (خونه)"], ["gym", "دمبل و بارفیکس"]],
   minutes: [[30, "۳۰ دقیقه"], [45, "۴۵ دقیقه"], [60, "۶۰ دقیقه"], [90, "۹۰ دقیقه"]],
 };
 const JR_LABELS = { level: "سطح", track: "نوع برنامه", freq: "تعداد روز تمرین", gender: "جنسیت", goal: "هدف", equip: "امکانات", minutes: "زمان هر جلسه" };
@@ -10207,6 +10364,7 @@ function JourneyScreen({ onBack, authToken, isGuest, isAdmin, plan, accountId, o
                 </div>
               </div>
             ))}
+            <JrMore cfg={cfg} setOpt={setOpt} />
             <div style={{ ...JR_FONT, color: "#F3EEE6" }} className="text-[11px] leading-5">با تغییر تنظیمات، روزهای انجام‌نشده بر اساس انتخاب جدیدت دوباره ساخته می‌شن و روزهای سبز شده می‌مونن.</div>
             <button onClick={() => { setShowSet(false); save(cfg, done, res, blk); }} className="rounded-xl py-2.5 text-sm font-bold" style={{ ...JR_FONT, background: "linear-gradient(135deg,#1C6FD1,#4DA3FF)", color: "#fff" }}>ذخیره و بستن</button>
           </div>
