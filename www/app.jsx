@@ -4709,7 +4709,7 @@ function makeDrillAudio(urlMap, musicInfo) {
         if (!r.ok) continue;
         const ct = (r.headers.get("content-type") || "").toLowerCase();
         if (ct.indexOf("text/html") >= 0) continue;
-        bufs[code] = drTrim(c, await decode(c, await r.arrayBuffer()));
+        bufs[code] = drLoud(c, drTrim(c, await decode(c, await r.arrayBuffer())));
         if (cd.ext) prefExt = cd.ext;
         return;
       } catch {}
@@ -4780,7 +4780,7 @@ function makeDrillAudio(urlMap, musicInfo) {
           return;
         } catch {}
       }
-      beep(cat === "guard" ? 520 : cat === "move" ? 700 : 940, 0.14, 0.35);
+      beep(cat === "guard" ? 520 : cat === "move" ? 700 : 940, 0.14, 0.95);
     },
     tick() { beep(660, 0.07, 0.18); },
     bell() { drBell(get()); },
@@ -5180,6 +5180,22 @@ const DR_SECTIONS = [
 ];
 const DR_LEVEL_NAMES = ["مبتدی", "متوسط", "حرفه‌ای"];
 // gaps: سرعت دلخواه کاربر (فاصله‌ی ثانیه‌ای بین کدهای پشت‌سرهم داخل ترکیب) برای هر سه سطح؛ null یعنی پیش‌فرض خود سطح
+// بلند کردن صدا تا حداکثر: اول نرمال می‌شه، بعد قله‌ها نرم فشرده می‌شن تا بدون خش، پرقدرت‌تر شنیده بشه
+function drLoud(ctx, buf) {
+  try {
+    let peak = 0, sum = 0, n = 0;
+    for (let ch = 0; ch < buf.numberOfChannels; ch++) for (const v of buf.getChannelData(ch)) peak = Math.max(peak, Math.abs(v));
+    if (!peak) return buf;
+    for (const v of buf.getChannelData(0)) { const x = Math.abs(v) / peak; if (x > 0.05) { sum += x * x; n++; } }
+    const k = Math.max(2, Math.min(7, 0.8 / Math.sqrt(sum / (n || 1))));
+    const out = ctx.createBuffer(buf.numberOfChannels, buf.length, buf.sampleRate);
+    for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+      const a = buf.getChannelData(ch), b = out.getChannelData(ch);
+      for (let i = 0; i < a.length; i++) b[i] = (0.99 * Math.tanh((k * a[i]) / peak)) / Math.tanh(k);
+    }
+    return out;
+  } catch { return buf; }
+}
 // سکوت اول و آخر فایل صدا رو می‌بُره تا کدها بتونن نزدیک‌تر به هم پخش بشن
 function drTrim(ctx, buf) {
   try {
@@ -5416,8 +5432,8 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
         if (m[RH_CODE]) {
           const res = await fetch(m[RH_CODE]);
           if (!res.ok) throw new Error("net");
-          R.current.buf = await ctx.decodeAudioData(await res.arrayBuffer());
-        } else R.current.buf = rhSynth(ctx);
+          R.current.buf = drLoud(ctx, await ctx.decodeAudioData(await res.arrayBuffer()));
+        } else R.current.buf = drLoud(ctx, rhSynth(ctx));
       } catch { abort(); gate.fail(); return; }
       R.current.ctx = ctx;
       R.current.mp = mp;
@@ -5938,8 +5954,56 @@ const RunSplits = ({ splits }) => splits && splits.length ? (
   <div className="text-xs">{splits.map((s, i) => <div key={i} className="flex justify-between" style={{ borderTop: "1px solid #2c2a31", padding: "3px 0" }}><span>کیلومتر {i + 1}</span><b dir="ltr" style={{ color: s === Math.min(...splits) ? "#39FF88" : "inherit" }}>{fmtMMSS(s)}</b></div>)}</div>
 ) : null;
 
+const RUN_TIPS = [["کشش پیش از دو", "برای پیشگیری از آسیب‌ها ضروری است."], ["گرم کردن ۵ دقیقه‌ای", "با راه رفتن تند شروع کن، بعد آرام آرام بدو."], ["نفس‌گیری", "از بینی بگیر و از دهان بده؛ ریتم ۳ قدم دم، ۲ قدم بازدم."], ["کفش مناسب", "کفش دویدن را هر ۶۰۰ تا ۸۰۰ کیلومتر عوض کن."], ["افزایش تدریجی", "مسافت هفتگی را بیشتر از ۱۰٪ زیاد نکن."], ["آب", "قبل و بعد از دویدن آب بنوش؛ در دوی طولانی حین دویدن هم."], ["سرد کردن", "۵ دقیقه راه برو و بعد عضلات پا را بکش."]];
+function RunMapFull({ pts, pos, follow, fit, onDrag }) {
+  const el = useRef(null), M = useRef(null), drag = useRef(onDrag);
+  drag.current = onDrag;
+  const [noTiles, setNoTiles] = useState(false);
+  useEffect(() => {
+    const L = window.L;
+    if (!L || !el.current) return;
+    const map = L.map(el.current, { zoomControl: false }).setView(pos ? [pos.lat, pos.lng] : [32.4, 53.7], pos ? 17 : 5);
+    map.attributionControl.setPrefix(false);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).on("tileerror", () => setNoTiles(true)).on("tileload", () => setNoTiles(false)).addTo(map);
+    map.on("dragstart", () => drag.current && drag.current());
+    M.current = {
+      map, line: L.polyline([], { color: "#FF3B5C", weight: 7, opacity: 0.95, lineCap: "round", lineJoin: "round" }).addTo(map),
+      acc: L.circle([0, 0], { radius: 10, color: "#4D8BFF", weight: 1, fillColor: "#4D8BFF", fillOpacity: 0.16 }),
+      me: L.marker([0, 0], { icon: L.divIcon({ className: "", html: '<div class="run-me"><i></i></div>', iconSize: [34, 34], iconAnchor: [17, 17] }), interactive: false, keyboard: false }),
+      on: false, n: 0,
+    };
+    setTimeout(() => M.current && map.invalidateSize(), 150);
+    return () => { M.current = null; map.remove(); };
+  }, []);
+  useEffect(() => {
+    const m = M.current;
+    if (!m) return;
+    const ll = pts.map((p) => (Array.isArray(p) ? p : [p.lat, p.lng]));
+    if (m.n !== ll.length) { m.line.setLatLngs(ll); m.n = ll.length; }
+    if (pos) {
+      m.me.setLatLng([pos.lat, pos.lng]); m.acc.setLatLng([pos.lat, pos.lng]); m.acc.setRadius(Math.max(6, pos.acc || 10));
+      if (!m.on) { m.acc.addTo(m.map); m.me.addTo(m.map); m.on = true; }
+      const e = m.me.getElement()?.firstChild;
+      if (e && pos.hd != null && !Number.isNaN(pos.hd)) e.style.transform = `rotate(${pos.hd}deg)`;
+      if (follow && !fit) m.map.setView([pos.lat, pos.lng], Math.max(m.map.getZoom(), 16), { animate: false });
+    }
+    if (fit && ll.length > 1) m.map.fitBounds(m.line.getBounds(), { padding: [30, 30], maxZoom: 17 });
+  });
+  if (!window.L) return <div className="flex items-center justify-center h-full" style={{ background: "#F4F2EE" }}>نقشه در دسترس نیست</div>;
+  return (
+    <div style={{ position: "absolute", inset: 0 }}>
+      <div ref={el} className="run-map" style={{ width: "100%", height: "100%" }} />
+      {noTiles && <div className="absolute text-[11px] rounded-full px-3 py-1 font-bold" style={{ top: 52, left: "50%", transform: "translateX(-50%)", zIndex: 500, background: "#F5C84B" }}>تصویر نقشه بارگذاری نشد (اینترنت)</div>}
+    </div>
+  );
+}
+
 function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe, preset }) {
   const [cfg, setCfg] = useState({ type: preset?.type || "easy", lv: preset?.lv || 0, mins: {}, weight: 70, gps: true, sound: true, auto: false, goal: 15 });
+  const [pos, setPos] = useState(null); // موقعیت فعلی روی نقشه
+  const [follow, setFollow] = useState(true);
+  const [sheet, setSheet] = useState(false);
+  useBackStep(sheet, () => setSheet(false));
   const [resume, setResume] = useState(null);
   const [pending, setPending] = useState(null);
   const [open, setOpen] = useState(null);
@@ -6009,6 +6073,11 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
     return () => document.removeEventListener("visibilitychange", back);
   }, [locked, cfg.gps]);
   useEffect(() => {
+    if (locked || !cfg.gps || live || gpsState !== "ok" || !navigator.geolocation) return;
+    const id = navigator.geolocation.watchPosition(({ coords: c }) => setPos({ lat: c.latitude, lng: c.longitude, acc: c.accuracy, hd: c.heading }), () => {}, { enableHighAccuracy: true, maximumAge: 2000 });
+    return () => navigator.geolocation.clearWatch(id);
+  }, [locked, cfg.gps, !live, gpsState]);
+  useEffect(() => {
     let alive = true;
     AppStorage.get("run-cfg").then((v) => { try { if (alive && v) { const o = JSON.parse(v); setCfg((c) => ({ ...c, ...o, type: preset?.type || o.type || c.type, lv: preset ? preset.lv : o.lv })); } } catch {} });
     AppStorage.get(runKey(accountId)).then(async (v) => {
@@ -6046,6 +6115,7 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
     if (!r) return;
     r.gpsState = coords.accuracy <= 30 ? "ok" : "weak";
     r.acc = Math.round(coords.accuracy);
+    setPos({ lat: coords.latitude, lng: coords.longitude, acc: coords.accuracy, hd: coords.heading ?? coords.bearing });
     setTimeout(tick, 0); // در پس‌زمینه تایمر کند می‌شه؛ هر موقعیت جدید هم ساعت رو جلو می‌بره
     if (r.paused || coords.accuracy > 30) return;
     const p = { lat: coords.latitude, lng: coords.longitude, t: timestamp };
@@ -6092,7 +6162,7 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
   const start = (from) => {
     if (locked) { onSubscribe && onSubscribe(); return; }
     if (cfg.gps && (gpsState === "off" || gpsState === "denied")) { setAskGps(true); return; }
-    setAskGps(false);
+    setAskGps(false); setSheet(false); setFollow(true);
     const AC = window.AudioContext || window.webkitAudioContext;
     const ctx = new AC(); ctx.resume();
     R.current = { ctx, ms: 0, m: 0, kcal: 0, km: 0, pts: [], last: null, seg: 0, count: 5, stamp: Date.now(), paused: false, gpsState: cfg.gps ? "wait" : "off", splits: [], kmMs: 0, saved: 0, moveAt: Date.now() + 5000 };
@@ -6138,72 +6208,67 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
 
   if (live) {
     const seg = plan[live.si], K = seg ? RUN_KIND[seg.k] : null, next = plan[live.si + 1];
-    const big = { flex: 1, borderRadius: 16, padding: "15px 0", fontWeight: 900, fontSize: 16, userSelect: "none" };
-    const GPS = { ok: ["GPS آماده", "#12914A"], wait: ["در حال پیدا کردن GPS…", "#F5A524"], weak: ["GPS ضعیف؛ برو فضای باز", "#F5A524"], denied: ["اجازه‌ی موقعیت داده نشده", "#D91E2B"], off: ["بدون GPS", "#8A8790"] }[live.gps];
+    const GPS = { ok: ["GPS آماده", "#12914A"], wait: ["در حال پیدا کردن GPS…", "#B7791F"], weak: ["GPS ضعیف؛ برو فضای باز", "#B7791F"], denied: ["اجازه‌ی موقعیت داده نشده", "#D91E2B"], off: ["بدون GPS", "#5B5961"] }[live.gps];
+    const btn = { height: 64, borderRadius: 32, fontWeight: 900, fontSize: 17, padding: "0 26px", userSelect: "none" };
+    const sm = { width: 52, height: 52, borderRadius: 26, background: "#fff", border: "1px solid #E3E1DC", fontSize: 20 };
+    const st = (l, v) => <div className="flex-1 text-center"><div dir="ltr" style={{ fontSize: 34, fontWeight: 900, lineHeight: 1.1 }}>{v}</div><div style={{ fontSize: 12, color: "#5B5961" }}>{l}</div></div>;
+    const share = () => { const text = `دویدن من: ${(live.m / 1000).toFixed(2)} کیلومتر در ${runTime(live.sec)} (${runPace(live.sec, live.m)} دقیقه/کیلومتر) — Naseri Boxing`; const S = runNative()?.Plugins?.Share; (S ? S.share({ text }) : navigator.share ? navigator.share({ text }) : navigator.clipboard?.writeText(text))?.catch?.(() => {}); };
     return (
-      <div dir={APP_DIR} data-testid="run-live" style={{ ...F, position: "fixed", inset: 0, zIndex: 9999, background: live.lockScreen ? "#000" : "#0B0B0D", color: "#F3EEE6", display: "flex", flexDirection: "column", gap: 12, padding: "14px 18px calc(18px + env(safe-area-inset-bottom))", overflowY: "auto" }}>
+      <div dir={APP_DIR} data-testid="run-live" style={{ ...F, position: "fixed", inset: 0, zIndex: 9999, background: "#fff", color: "#0B0B0D", display: "flex", flexDirection: "column", paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}>
         {live.count > 0 && !live.done && (
           <div data-testid="run-count" className="flex flex-col items-center justify-center" style={{ position: "fixed", inset: 0, zIndex: 5, background: "#fff", color: "#D91E2B" }}>
             <div className="text-xl font-black" style={{ color: "#0B0B0D" }}>آماده باش…</div>
             <div dir="ltr" style={{ fontSize: "min(65vw, 40vh)", fontWeight: 900, lineHeight: 1.1 }}>{live.count}</div>
             <div className="text-sm font-black" style={{ color: GPS[1] }}>● {GPS[0]}</div>
-            <button onClick={() => { release(); setLive(null); }} className="mt-6 rounded-xl px-8 py-3 font-black" style={{ border: "2px solid #E3E1DC", color: "#0B0B0D" }}>انصراف</button>
+            <button onClick={() => { release(); setLive(null); }} className="mt-6 rounded-xl px-8 py-3 font-black" style={{ border: "2px solid #E3E1DC" }}>انصراف</button>
           </div>
         )}
-        <div className="flex justify-between items-center text-xs font-black"><span style={{ color: GPS[1] }}>● {GPS[0]}</span><span>{T.name}</span></div>
-        {K && !live.done && (
-          <div className="text-center rounded-2xl py-2" style={{ background: K[1], color: "#fff" }}>
-            <div className="text-xl font-black">{K[0]}</div>
-            <div dir="ltr" style={{ fontSize: 44, fontWeight: 900, lineHeight: 1.1 }}>{fmtMMSS(Math.ceil(live.left))}</div>
-            <div className="text-[11px]">{next ? `بعدی: ${RUN_KIND[next.k][0]}` : "بخش آخر"} • {live.si + 1} از {plan.length}</div>
-          </div>
-        )}
-        {!K && plan.length > 0 && !live.done && <div className="text-center font-black" style={{ color: "#12914A" }}>برنامه کامل شد؛ «پایان» را بزن.</div>}
-        {live.done && <div className="text-center text-xl font-black">{live.saved ? "تمرین ذخیره شد ✓" : "کمتر از ۱ دقیقه بود؛ ذخیره نشد"}</div>}
-        <div className="text-center">
-          <div dir="ltr" style={{ fontSize: live.lockScreen ? 110 : 84, fontWeight: 900, lineHeight: 1.05 }}>{(live.m / 1000).toFixed(2)}</div>
-          <div className="text-sm font-black" style={{ color: "#D91E2B" }}>کیلومتر</div>
-        </div>
-        <div className="flex">{stat("زمان", runTime(live.sec))}{stat("دقیقه/کیلومتر", runPace(live.sec, live.m))}{stat("کالری", Math.round(live.kcal))}</div>
-        {live.auto && <div className="text-center font-black" style={{ color: "#F5A524" }}>توقف خودکار؛ حرکت کن تا ادامه پیدا کند</div>}
-        {!live.lockScreen && cfg.gps && !live.pts.length && (
-          <div data-testid="run-nofix" className="flex flex-col items-center justify-center gap-1 text-center text-sm font-bold" style={{ height: 160, flexShrink: 0, borderRadius: 16, border: "1px dashed #55535a", color: "#CFC9BF" }}>
-            <span style={{ fontSize: 34 }}>🛰️</span>{live.done ? "مسیری ثبت نشد" : "در انتظار موقعیت دقیق… برو فضای باز"}{live.acc > 30 && <span style={{ color: "#F5A524" }}>دقت فعلی: {live.acc} متر</span>}
-          </div>
-        )}
-        {!live.lockScreen && live.pts.length > 0 && <RunMap key={live.done ? "sum" : "live"} pts={live.pts} follow={!live.done} height={live.done ? 260 : 210} />}
-        {!live.lockScreen && <RunSplits splits={live.done ? live.splits : live.splits?.slice(-2)} />}
-        {live.done && live.saved && <button onClick={() => { const text = `دویدن من: ${(live.m / 1000).toFixed(2)} کیلومتر در ${runTime(live.sec)} (${runPace(live.sec, live.m)} دقیقه/کیلومتر) — Naseri Boxing`; const S = runNative()?.Plugins?.Share; (S ? S.share({ text }) : navigator.share ? navigator.share({ text }) : navigator.clipboard?.writeText(text))?.catch?.(() => {}); }} style={{ ...big, flex: "none", border: "2px solid #444" }}>اشتراک‌گذاری نتیجه</button>}
-        <div className="flex-1" />
-        {live.done ? (
-          <button onClick={() => setLive(null)} style={{ ...big, flex: "none", background: "#D91E2B", color: "#fff" }}>بازگشت</button>
-        ) : live.lockScreen ? (
-          <button onDoubleClick={() => setLive((x) => ({ ...x, lockScreen: false }))} style={{ ...big, flex: "none", border: "2px solid #444" }}>🔒 دو بار بزن تا باز شود</button>
-        ) : (
-          <>
-            <button onClick={() => setLive((x) => ({ ...x, lockScreen: true }))} style={{ ...big, flex: "none", border: "2px solid #333" }}>🔒 قفل صفحه (برای جیب و بازوبند)</button>
-            <div className="flex gap-3">
-              <button onClick={() => pause(!live.paused)} style={{ ...big, background: "#D91E2B", color: "#fff" }}>{live.paused ? "ادامه" : "❚❚ توقف"}</button>
-              {live.paused && <button onClick={finish} style={{ ...big, background: "#F3EEE6", color: "#0B0B0D" }}>■ پایان و ذخیره</button>}
+        <div dir="ltr" className="flex" style={{ padding: "10px 6px 6px", borderBottom: "1px solid #ECEAE5" }}>{st("زمان", runTime(live.sec))}{st("کیلومتر", (live.m / 1000).toFixed(2))}{st("دقیقه/کیلومتر", runPace(live.sec, live.m))}</div>
+        <div className="flex justify-between px-4 py-1 text-xs font-black" style={{ background: "#FAF9F7" }}><span style={{ color: GPS[1] }}>● {GPS[0]}</span><span>{T.name} • {Math.round(live.kcal)} کالری</span></div>
+        <div className="flex-1 relative" style={{ minHeight: 0 }}>
+          {cfg.gps ? <RunMapFull pts={live.pts} pos={pos} follow={follow && !live.done} fit={live.done} onDrag={() => setFollow(false)} /> : <div className="flex items-center justify-center h-full text-sm font-bold" style={{ background: "#F4F2EE", color: "#5B5961" }}>حالت بدون GPS (تردمیل)</div>}
+          {K && !live.done && (
+            <div className="absolute text-center rounded-2xl py-2" style={{ top: 10, left: 12, right: 12, zIndex: 500, background: K[1], color: "#fff" }}>
+              <div className="text-lg font-black">{K[0]} <span dir="ltr" style={{ fontSize: 30 }}>{fmtMMSS(Math.ceil(live.left))}</span></div>
+              <div className="text-[11px]">{next ? `بعدی: ${RUN_KIND[next.k][0]}` : "بخش آخر"} • {live.si + 1} از {plan.length}</div>
             </div>
-          </>
-        )}
+          )}
+          {!K && plan.length > 0 && !live.done && <div className="absolute rounded-2xl px-4 py-2 font-black text-center" style={{ top: 10, left: 12, right: 12, zIndex: 500, background: "#12914A", color: "#fff" }}>برنامه کامل شد؛ «پایان» را بزن.</div>}
+          {live.auto && <div className="absolute rounded-full px-4 py-1 text-xs font-black" style={{ top: K ? 84 : 10, left: "50%", transform: "translateX(-50%)", zIndex: 500, background: "#F5C84B" }}>توقف خودکار؛ حرکت کن</div>}
+          {cfg.gps && !live.pts.length && !live.done && <div data-testid="run-nofix" className="absolute rounded-2xl px-4 py-2 text-xs font-black text-center" style={{ bottom: 12, left: 12, right: 12, zIndex: 500, background: "#fff", border: "1px solid #E3E1DC" }}>🛰️ در انتظار موقعیت دقیق… برو فضای باز{live.acc > 30 ? ` • دقت فعلی ${live.acc} متر` : ""}</div>}
+          {!live.done && <button onClick={() => setFollow(true)} className="absolute" style={{ ...sm, left: 12, bottom: 12, zIndex: 500, color: follow ? "#2F7FFF" : "#5B5961" }} aria-label="locate">◎</button>}
+          {live.done && (
+            <div className="absolute rounded-2xl p-3 overflow-y-auto" style={{ left: 8, right: 8, bottom: 8, maxHeight: "46%", zIndex: 500, background: "#fff", border: "1px solid #E3E1DC" }}>
+              <div className="text-center font-black mb-1">{live.saved ? "تمرین ذخیره شد ✓" : "کمتر از ۱ دقیقه بود؛ ذخیره نشد"}{live.pts.length < 2 && cfg.gps ? " • مسیری ثبت نشد" : ""}</div>
+              <RunSplits splits={live.splits} />
+            </div>
+          )}
+          {live.lockScreen && !live.done && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3" style={{ zIndex: 900, background: "#000", color: "#F3EEE6" }}>
+              <div dir="ltr" style={{ fontSize: 110, fontWeight: 900, lineHeight: 1 }}>{(live.m / 1000).toFixed(2)}</div><div className="font-black" style={{ color: "#FF4F6B" }}>کیلومتر • {runTime(live.sec)}</div>
+              <button onDoubleClick={() => setLive((x) => ({ ...x, lockScreen: false }))} className="mt-6 rounded-2xl px-6 py-4 font-black" style={{ border: "2px solid #444" }}>🔒 دو بار بزن تا باز شود</button>
+            </div>
+          )}
+        </div>
+        <div className="flex items-center justify-center gap-4 py-3" style={{ borderTop: "1px solid #ECEAE5" }}>
+          {live.done ? (<>
+            {live.saved && <button onClick={share} style={{ ...btn, border: "2px solid #E3E1DC" }}>اشتراک‌گذاری</button>}
+            <button onClick={() => setLive(null)} style={{ ...btn, background: "#FF4F6B", color: "#fff" }}>بازگشت</button>
+          </>) : (<>
+            <button onClick={() => setLive((x) => ({ ...x, lockScreen: true }))} style={sm} aria-label="lock">🔒</button>
+            <button onClick={() => pause(!live.paused)} style={{ ...btn, background: "#FF4F6B", color: "#fff", minWidth: 150 }}>{live.paused ? "ادامه" : "❚❚ توقف"}</button>
+            {live.paused && <button onClick={finish} style={{ ...btn, background: "#0B0B0D", color: "#fff" }}>■ پایان</button>}
+          </>)}
+        </div>
       </div>
     );
   }
+
   const week = hist.filter((h) => Date.now() - h.t < 7 * 864e5);
   const sum = (a, k) => a.reduce((x, h) => x + h[k], 0);
   const paced = hist.filter((h) => h.m >= 1000);
-  return (
-    <div className="flex-1 overflow-y-auto px-5 pt-3 pb-8 flex flex-col gap-3 [&>*]:shrink-0" dir={APP_DIR} style={{ ...F, color: "#F3EEE6" }}>
-      <div className="flex items-center justify-between"><button onClick={onBack} style={small}>{tr("› بازگشت")}</button><h1 className="text-lg font-black">{tr("دویدن")}</h1></div>
-      {cfg.gps && !locked && (
-        <button onClick={checkGps} data-testid="gps-status" className="rounded-xl py-2 text-sm font-black" style={{ border: "1px solid #3a3840", background: "#17161A", color: gpsState === "ok" ? "#39FF88" : "#F5A524" }}>
-          {{ checking: "🛰️ در حال بررسی GPS…", ok: "● GPS روشن و آماده است", off: "● GPS خاموش است؛ برای بررسی دوباره بزن", denied: "● اجازه‌ی موقعیت داده نشده", slow: "● هنوز موقعیت دریافت نشده؛ دوباره بررسی" }[gpsState]}
-        </button>
-      )}
-      {askGps && (
-        <div role="alertdialog" data-testid="gps-ask" className="fixed inset-0 flex items-center justify-center px-6" style={{ zIndex: 80, background: "rgba(0,0,0,0.85)" }}>
+  const askUI = askGps && (
+        <div role="alertdialog" data-testid="gps-ask" className="fixed inset-0 flex items-center justify-center px-6" style={{ zIndex: 3000, background: "rgba(0,0,0,0.85)" }}>
           <div className="w-full rounded-2xl p-5 text-center flex flex-col gap-3" style={{ maxWidth: 330, background: "#17161A", border: "1px solid #D91E2B" }}>
             <div style={{ fontSize: 44 }}>📍</div>
             <div className="text-base font-black">{gpsState === "denied" ? "اجازه‌ی موقعیت مکانی لازم است" : "GPS گوشی را روشن کن"}</div>
@@ -6214,6 +6279,14 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
             <button onClick={() => setAskGps(false)} className="text-xs font-bold py-1" style={{ color: "#8A8790" }}>بستن</button>
           </div>
         </div>
+  );
+  const form = (close) => (
+    <div className="flex-1 overflow-y-auto px-5 pt-3 pb-8 flex flex-col gap-3 [&>*]:shrink-0" dir={APP_DIR} style={{ ...F, color: "#F3EEE6" }}>
+      <div className="flex items-center justify-between"><button onClick={close} style={small}>{tr("› بازگشت")}</button><h1 className="text-lg font-black">{tr("دویدن")}</h1></div>
+      {cfg.gps && !locked && (
+        <button onClick={checkGps} data-testid="gps-status" className="rounded-xl py-2 text-sm font-black" style={{ border: "1px solid #3a3840", background: "#17161A", color: gpsState === "ok" ? "#39FF88" : "#F5A524" }}>
+          {{ checking: "🛰️ در حال بررسی GPS…", ok: "● GPS روشن و آماده است", off: "● GPS خاموش است؛ برای بررسی دوباره بزن", denied: "● اجازه‌ی موقعیت داده نشده", slow: "● هنوز موقعیت دریافت نشده؛ دوباره بررسی" }[gpsState]}
+        </button>
       )}
       {locked && <div style={{ ...card, border: "1px solid #F5C84B", color: "#F5C84B" }} className="text-sm font-bold">🔒 این بخش مخصوص کاربران دارای اشتراک است.</div>}
       {resume && !locked && <button onClick={() => { update({ type: resume.type, lv: resume.lv, mins: { ...cfg.mins, [resume.type]: resume.min } }); setPending(resume); }} style={{ ...chip(true), padding: 14 }}>ادامه‌ی دویدن نیمه‌کاره ({(resume.m / 1000).toFixed(2)} کیلومتر)</button>}
@@ -6248,6 +6321,37 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
           ))}
         </div>
       )}
+    </div>
+  );
+  const bars = gpsState !== "ok" || !pos ? 0 : pos.acc <= 10 ? 3 : pos.acc <= 25 ? 2 : 1;
+  const tip = RUN_TIPS[new Date().getDate() % RUN_TIPS.length];
+  const round = { width: 52, height: 52, borderRadius: 26, background: "#fff", border: "1px solid #E3E1DC", fontSize: 22, display: "flex", alignItems: "center", justifyContent: "center" };
+  if (locked) return form(onBack);
+  return (
+    <div className="flex-1 flex flex-col" dir={APP_DIR} style={{ ...F, background: "#fff", color: "#0B0B0D", minHeight: 0 }}>
+      {askUI}
+      {sheet && <div className="fixed inset-0 flex flex-col" style={{ zIndex: 2000, background: "#0B0B0D" }}>{form(() => setSheet(false))}</div>}
+      <button onClick={() => setSheet(true)} data-testid="run-top" dir="ltr" className="flex items-start" style={{ padding: "10px 6px 4px", borderBottom: "1px solid #ECEAE5" }}>
+        {[["زمان", "0:00:00"], ["کیلومتر", "0.00"], ["دقیقه/کیلومتر", "0:00"]].map(([l, v]) => <div key={l} className="flex-1 text-center"><div dir="ltr" style={{ fontSize: 34, fontWeight: 900, lineHeight: 1.1 }}>{v}</div><div style={{ fontSize: 12, color: "#5B5961" }}>{l}</div></div>)}
+      </button>
+      <div className="text-center" style={{ color: "#4DA3FF", fontSize: 16, lineHeight: 1 }}>⌄</div>
+      <div className="flex-1 relative" style={{ minHeight: 0 }}>
+        <RunMapFull pts={[]} pos={pos} follow={follow} onDrag={() => setFollow(false)} />
+        <button onClick={onBack} className="absolute rounded-full px-3 py-1.5 text-xs font-black" style={{ top: 10, right: 10, zIndex: 500, background: "#fff", border: "1px solid #E3E1DC" }}>{tr("› بازگشت")}</button>
+        <button onClick={checkGps} data-testid="gps-pill" className="absolute flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-black" style={{ top: 10, left: 10, zIndex: 500, background: "#fff", border: "1px solid #E3E1DC" }}>
+          GPS <span className="flex items-end gap-0.5" dir="ltr">{[1, 2, 3].map((n) => <i key={n} style={{ width: 4, height: 5 + n * 4, borderRadius: 1, background: n <= bars ? "#2BB673" : "#D5D3CE" }} />)}</span>
+        </button>
+        {!cfg.gps && <div className="absolute text-xs font-black rounded-full px-3 py-1" style={{ top: 52, left: 10, zIndex: 500, background: "#F5C84B" }}>بدون GPS (تردمیل)</div>}
+        <div className="absolute flex flex-col gap-3" style={{ left: 14, bottom: 150, zIndex: 500 }}>
+          <button onClick={() => { setFollow(true); checkGps(); }} data-testid="run-locate" style={{ ...round, color: follow ? "#2F7FFF" : "#5B5961" }} aria-label="locate">◎</button>
+          <button onClick={() => update({ sound: !cfg.sound })} style={{ ...round, opacity: cfg.sound ? 1 : 0.45 }} aria-label="sound">{cfg.sound ? "🔔" : "🔕"}</button>
+        </div>
+        <button onClick={() => setSheet(true)} className="absolute rounded-full px-3 py-1.5 text-xs font-black" style={{ right: 14, bottom: 150, zIndex: 500, background: "#fff", border: "1px solid #E3E1DC" }}>⚙ {T.name}{planSec > 0 ? ` • ${Math.round(planSec / 60)} دقیقه` : ""}</button>
+        <button onClick={() => start()} data-testid="run-start" className="absolute" style={{ left: "50%", bottom: 78, transform: "translateX(-50%)", width: 118, height: 118, borderRadius: 59, background: "#FF4F6B", color: "#fff", fontSize: 28, fontWeight: 900, zIndex: 500, border: "4px solid rgba(255,255,255,0.7)" }}>{tr("شروع")}</button>
+        <div className="absolute rounded-2xl px-4 py-3" style={{ left: 8, right: 8, bottom: 8, zIndex: 400, background: "#fff", border: "1px solid #ECEAE5" }}>
+          <div className="text-sm font-black">{tip[0]}</div><div className="text-xs" style={{ color: "#5B5961" }}>{tip[1]}</div>
+        </div>
+      </div>
     </div>
   );
 }
