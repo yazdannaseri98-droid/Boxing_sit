@@ -6371,6 +6371,7 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, accountId, onS
   const [view, setView] = useState("menu"); // menu | cond | hub | guard | punch | move | mix
   const [cfg, setCfg] = useState(DR_DEFAULT_CFG);
   const [run, setRun] = useState(null); // { section, lv, min, audio }
+  useGuideKey(view === "menu" ? "drills" : ["guard", "punch", "move", "mix", "hub"].includes(view) ? "drills:hub" : "drills:" + view);
   useBackStep(view !== "menu", () => setView("menu"));
   useBackStep(["guard", "punch", "move", "mix"].includes(view), () => setView("hub"));
   useBackStep(Boolean(run), () => exitRun());
@@ -8221,6 +8222,182 @@ function ContentEditor({ kind, title, initial, onSave, onReset, onCancel }) {
 }
 
 // صفحه‌ی اطلاعاتی + دکمه‌ی «ویرایش» (فقط برای ادمین)
+// ---------- راهنمای اپ: پیام خوش‌آمد + حباب راهنمای هر صفحه (مثل پیامک، با فلش کوتاه) ----------
+const GUIDE_STORE = { key: "", subs: new Set() };
+function setGuideKey(k) { GUIDE_STORE.key = k; GUIDE_STORE.subs.forEach((f) => f()); }
+function useGuideKey(k) { useEffect(() => { setGuideKey(k); return () => setGuideKey(""); }, [k]); }
+const G_MENU = "#root div.w-12 > button.rounded-lg";
+const G_SC = (k) => `[data-testid=shortcut-${k}]`;
+const GUIDES = {
+  home: [
+    { sel: G_MENU, t: "منوی اصلی", x: "همه‌ی بخش‌ها این‌جاست: آموزش‌ها، کمک مربی، نکات کلیدی، قوانین، پروفایل و اشتراک." },
+    { sel: G_SC("drills"), t: "تمرینات پیشرفته", x: "کال‌اوت، شدو ریتمیک، تقویت شوک ضربات و دویدن با GPS؛ برای واکنش، ریتم، قدرت و استقامت." },
+    { sel: G_SC("programs"), t: "برنامه‌ها", x: "ده‌ها برنامه‌ی آماده: تناسب اندام، قدرت، استقامت، دویدن و بوکس؛ با ویدیوی آموزشی هر حرکت." },
+    { sel: G_SC("journey"), t: "مسیر من", x: "برنامه‌ی ۱۰۰ روزه‌ی شخصی. سطح، هدف و محدودیت‌هات رو بده تا برات بچینه." },
+    { sel: G_SC("timer"), t: "تایمر تمرین", x: "راند، استراحت و آماده‌سازی دلخواه برای سایه‌زنی و کار با کیسه." },
+    { sel: G_SC("boxsci"), t: "علوم بوکس", x: "قوانین مسابقات، داوری، رده‌های وزنی و مسیر حرفه‌ای شدن." },
+    { t: "ویدیوهای آموزشی", x: "دوره‌های ویدیویی پایین همین صفحه‌ان. از فصل اول شروع کن و مرحله‌به‌مرحله برو جلو." },
+  ],
+  menu: [{ t: "منو", x: "از این‌جا به هر بخش می‌رسی. اگه خواستی دوباره راهنما رو ببینی، «راهنمای اپ» همین‌جاست." }],
+  drills: [
+    { sel: G_SC("cond"), t: "کاندیشنینگ بوکس", x: "برنامه‌های آمادگی جسمانی مخصوص بوکسور: استقامت راند، سرعت و قدرت." },
+    { sel: G_SC("callout"), t: "کال‌اوت بوکس", x: "مربی کد صدا می‌زنه؛ بعد از زنگ اجرا کن و تا پایان شمارش معکوس نگه‌دار." },
+    { sel: G_SC("rhythm"), t: "شدو ریتمیک", x: "مربی با ریتم کف می‌زنه؛ همون تعداد و ریتم رو با ترکیب دلخواه اجرا کن." },
+    { sel: G_SC("shock"), t: "تقویت شوک ضربات", x: "دایره‌ی سبز روشن می‌شه و بوق می‌زنه؛ همون ضربه رو بزن و محکم ببند." },
+    { sel: G_SC("run"), t: "دویدن", x: "مسافت، سرعت و مسیر روی نقشه با GPS؛ برنامه‌های اینتروال و استقامتی. (ویژه‌ی اشتراک)" },
+  ],
+  "drills:hub": [{ t: "کال‌اوت", x: "اول توضیحات هر بخش رو بخون. مربی یه دسته کد پخش می‌کنه، زنگ می‌خوره و شمارش معکوس شروع می‌شه؛ همون‌موقع ترکیب رو اجرا کن." }],
+  "drills:cond": [{ t: "کاندیشنینگ", x: "یه برنامه انتخاب کن، سطح و زمان رو ببین و تایمر رو شروع کن. هر حرکت ویدیوی خودش رو داره." }],
+  "drills:rhythm": [{ t: "شدو ریتمیک", x: "سطح رو انتخاب کن. هر کف یه ضربه‌ست و مکث، دسته‌ها رو جدا می‌کنه. بعد از زنگ، ترکیب خودت رو اجرا کن." }],
+  "drills:shock": [{ t: "شوک ضربات", x: "سه حالت داره: تکی، اتصال دو ضربه‌ی همجنس و حرفه‌ای. دست رو باز نگه دار و موقع برخورد محکم ببند." }],
+  "drills:run": [{ t: "دویدن", x: "با لمس «شروع» ثبت می‌شه. بالای صفحه زمان، کیلومتر و سرعت؛ پایین، دکمه‌ی توقف و قفل صفحه. تنظیمات با فلش بالای صفحه باز می‌شه." }],
+  programs: [{ t: "برنامه‌های تخصصی", x: "یه دسته انتخاب کن، بعد برنامه‌ی هم‌سطح خودت رو شروع کن. روی هر حرکت بزنی ویدیوی آموزشیش رو می‌بینی." }],
+  journey: [{ t: "مسیر ۱۰۰ روزه", x: "اول تنظیمات رو پر کن (سطح، هدف، محدودیت‌ها). هر روز تمرین اون روز رو انجام بده تا مربع‌ها سبز بشن و مدال بگیری." }],
+  timer: [{ t: "تایمر تمرین", x: "تعداد راند، مدت هر راند و استراحت رو تنظیم کن. در آخر هر راند هشدار ۱۰ ثانیه‌ای هم می‌شنوی." }],
+  boxsci: [{ t: "علوم ضروری بوکس", x: "قوانین، داوری، رده‌های وزنی، انواع مسابقات و مسیر پیشرفت. هر مورد رو باز کن و بخون." }],
+  "info-coach": [{ t: "کمک مربی", x: "اگه تو گارد، ضربات یا جابجایی مشکلی داشتی، فصلش رو انتخاب کن؛ سوال‌هات احتمالاً با جواب مربی اون‌جاست." }],
+  "info-tips": [{ t: "نکات کلیدی", x: "نکته‌ها دسته‌بندی شدن. می‌تونی جستجو کنی یا هر بخش رو باز کنی؛ بالای صفحه «نکته‌ی امروز» هم هست." }],
+  "info-faq": [{ t: "سوالات متداول", x: "جواب سوال‌های رایج درباره‌ی اپ، اشتراک و تمرین‌ها." }],
+  "info-gear": [{ t: "وسایل بوکس", x: "هر وسیله رو بزن تا ببینی برای چیه و چطور انتخابش کنی." }],
+  "info-rules": [{ t: "قوانین و مقررات", x: "قوانین استفاده از اپ و تمرین ایمن. حتماً یه بار بخونش." }],
+  "info-about": [{ t: "درباره‌ی ما", x: "با آکادمی بوکس ناصری و راه‌های ارتباطی آشنا شو." }],
+  profile: [{ t: "پروفایل", x: "اسم، عکس و یادآور روزانه رو این‌جا تنظیم کن. زمان تمرین و درس‌های انجام‌شده هم دیده می‌شن." }],
+  reminder: [{ t: "یادآور روزانه", x: "ساعت تمرینت رو انتخاب کن تا هر روز یادآوری بشی؛ ثبات از هر چیزی مهم‌تره." }],
+  subscription: [{ t: "اشتراک", x: "با اشتراک، تمرینات پیشرفته، دویدن، مسیر من و بقیه‌ی برنامه‌ها کامل باز می‌شن. پلن مناسبت رو انتخاب کن." }],
+  curriculum: [{ t: "فصل‌های آموزش", x: "درس‌ها به ترتیبن. هر درس رو ببین، تکرار کن و بعد برو سراغ بعدی؛ درس انجام‌شده علامت می‌خوره." }],
+  lesson: [{ t: "ویدیوی درس", x: "ویدیو رو چند بار ببین و جلوی آینه تکرار کن. سرعت پخش و زیرنویس از دکمه‌های پایین ویدیو قابل تنظیمه." }],
+  "support-list": [{ t: "پشتیبانی", x: "هر سوال یا مشکلی داشتی این‌جا بنویس تا تیم پشتیبانی جواب بده." }],
+};
+const guideId = (k) => (k.startsWith("curriculum-") ? "curriculum" : k);
+const WELCOME_MSGS = [
+  (n) => `سلام ${n}! 👋 به آکادمی بوکس ناصری خوش اومدی.`,
+  () => "اینجا از گارد و اولین جب تا ترکیب‌های حرفه‌ای رو قدم‌به‌قدم، با ویدیو و تمرین یاد می‌گیری. 🥊",
+  () => "تمرین‌های پیشرفته، برنامه‌های آماده، مسیر ۱۰۰ روزه، دویدن با GPS و کمک مربی، همه همین‌جاست.",
+  () => "الان یه تور کوتاه بهت نشون می‌دم. بعدش هر صفحه‌ای که بار اول بری، یه پیام راهنما هم داره. 🚀",
+];
+function GuideLayer({ step, menuOpen, name }) {
+  const [seen, setSeen] = useState(null);
+  const [override, setOverride] = useState(GUIDE_STORE.key);
+  const [idx, setIdx] = useState(-1);
+  const [typing, setTyping] = useState(false);
+  const [rect, setRect] = useState(null);
+  const [welcome, setWelcome] = useState(false);
+  const [wn, setWn] = useState(0);
+  const [vw, setVw] = useState({ w: window.innerWidth, h: window.innerHeight });
+  useEffect(() => { const f = () => setOverride(GUIDE_STORE.key); GUIDE_STORE.subs.add(f); return () => GUIDE_STORE.subs.delete(f); }, []);
+  useEffect(() => { AppStorage.get("guide_seen_v1").then((v) => { try { setSeen(v ? JSON.parse(v) : {}); } catch { setSeen({}); } }); }, []);
+  useEffect(() => { const f = () => setVw({ w: window.innerWidth, h: window.innerHeight }); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
+  const save = (o) => { setSeen(o); AppStorage.set("guide_seen_v1", JSON.stringify(o)); };
+  useEffect(() => { window.__replayGuide = () => { save({}); setIdx(-1); setWn(0); setWelcome(true); }; return () => { window.__replayGuide = null; }; });
+  const key = menuOpen ? "menu" : override || step;
+  const gid = guideId(key);
+  const steps = GUIDES[gid] || GUIDES[key];
+  const active = seen && !welcome && steps && !seen[gid] && (key !== "home" || seen.welcome);
+  // پیام خوش‌آمد فقط یک بار، روی هوم
+  useEffect(() => { if (seen && step === "home" && !menuOpen && !seen.welcome && !welcome) setWelcome(true); }, [seen, step, menuOpen]);
+  useEffect(() => {
+    if (!welcome) return;
+    setWn(0); setTyping(true);
+    const timers = [];
+    WELCOME_MSGS.forEach((_, i) => { timers.push(setTimeout(() => { setWn(i + 1); setTyping(i < WELCOME_MSGS.length - 1); }, 900 + i * 1500)); });
+    return () => timers.forEach(clearTimeout);
+  }, [welcome]);
+  useEffect(() => {
+    if (!active) { setIdx(-1); return; }
+    const t = setTimeout(() => { setIdx(0); setTyping(true); }, 700);
+    return () => clearTimeout(t);
+  }, [active, gid]);
+  useEffect(() => {
+    if (idx < 0) return;
+    setRect(null);
+    const st = steps[idx], t1 = setTimeout(() => {
+      const el = st.sel && document.querySelector(st.sel);
+      if (el) { el.scrollIntoView({ block: "center", behavior: "instant" }); const r = el.getBoundingClientRect(); setRect(r.width > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null); }
+      setTyping(true);
+    }, 180);
+    const t2 = setTimeout(() => setTyping(false), 750);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, [idx, gid, vw.w]);
+  const finishWelcome = (tour) => { save({ ...seen, welcome: true, ...(tour ? {} : { home: true }) }); setWelcome(false); };
+  const done = () => { save({ ...seen, [gid]: true }); setIdx(-1); };
+  const skipAll = () => { const o = { welcome: true }; Object.keys(GUIDES).forEach((k) => { o[k] = true; }); save(o); setIdx(-1); setWelcome(false); };
+  useBackStep(idx >= 0 || welcome, () => (welcome ? finishWelcome(false) : done()));
+  const F = { fontFamily: "Vazirmatn, sans-serif" };
+  const css = "@keyframes gPop{0%{transform:translateY(18px) scale(.9);opacity:0}70%{transform:translateY(-3px) scale(1.02);opacity:1}100%{transform:none;opacity:1}}@keyframes gArrow{0%,100%{transform:translateY(0)}50%{transform:translateY(6px)}}@keyframes gRing{0%{transform:scale(.97);opacity:.95}100%{transform:scale(1.12);opacity:0}}@keyframes gDot{0%,80%,100%{transform:translateY(0);opacity:.4}40%{transform:translateY(-5px);opacity:1}}@keyframes gFloat{0%{transform:translateY(0) scale(1);opacity:0}15%{opacity:.7}100%{transform:translateY(-110vh) scale(.5);opacity:0}}@keyframes gHalo{0%,100%{transform:translate(-15%,-8%) scale(1)}50%{transform:translate(30%,22%) scale(1.25)}}@keyframes gShine{0%{transform:translateX(-120%)}100%{transform:translateX(220%)}}@keyframes gLogo{0%{transform:scale(.6);opacity:0}60%{transform:scale(1.06);opacity:1}100%{transform:scale(1)}}";
+  const Dots = () => <span className="inline-flex gap-1" aria-label="typing">{[0, 1, 2].map((i) => <i key={i} style={{ width: 7, height: 7, borderRadius: 4, background: "#CFC9BF", display: "inline-block", animation: `gDot 1s ${i * 0.15}s infinite` }} />)}</span>;
+  if (welcome) {
+    const nm = name || "قهرمان";
+    return (
+      <div data-testid="welcome" dir={APP_DIR} className="fixed inset-0 flex flex-col items-center px-5 overflow-y-auto" style={{ ...F, zIndex: 6000, background: "radial-gradient(120% 90% at 50% 30%, #1a1014 0%, #070608 60%, #000 100%)", color: "#F3EEE6", paddingTop: "max(28px, env(safe-area-inset-top))", paddingBottom: "max(20px, env(safe-area-inset-bottom))" }}>
+        <style>{css}</style>
+        <div aria-hidden="true" className="absolute inset-0 overflow-hidden pointer-events-none">
+          {[["0%", "5%", "217,30,43", 0.28, "21s"], ["45%", "45%", "243,238,230", 0.1, "27s"], ["-10%", "60%", "150,20,60", 0.26, "33s"]].map(([l, t, rgb, a, d], i) => <div key={i} style={{ position: "absolute", left: l, top: t, width: 360, height: 360, borderRadius: "50%", background: `radial-gradient(circle, rgba(${rgb},${a}) 0%, transparent 70%)`, animation: `gHalo ${d} ease-in-out infinite` }} />)}
+          {Array.from({ length: 16 }, (_, i) => <i key={i} style={{ position: "absolute", bottom: -20, left: `${(i * 37) % 100}%`, width: 4 + (i % 3) * 2, height: 4 + (i % 3) * 2, borderRadius: 4, background: i % 2 ? "#FF4A57" : "#F3EEE6", animation: `gFloat ${9 + (i % 5) * 2}s ${i * 0.7}s linear infinite` }} />)}
+        </div>
+        <img src="assets/naseri-logo-text.webp" alt="Naseri Boxing Academy" draggable={false} className="relative mt-4" style={{ width: "min(70vw, 280px)", animation: "gLogo .9s cubic-bezier(.2,.9,.3,1.2) both" }} />
+        <div className="relative w-full flex flex-col gap-3 mt-6" style={{ maxWidth: 380 }}>
+          {WELCOME_MSGS.slice(0, wn).map((m, i) => (
+            <div key={i} className="flex gap-2 items-end" style={{ animation: "gPop .55s cubic-bezier(.2,.9,.3,1.2) both" }}>
+              <span className="shrink-0 flex items-center justify-center rounded-full text-lg" style={{ width: 36, height: 36, background: "#D91E2B" }}>🥊</span>
+              <div className="rounded-2xl px-4 py-3 text-sm leading-7 font-bold" style={{ background: "#1E1D22", border: "1px solid #3a3840", borderBottomRightRadius: 6 }}>{m(nm)}</div>
+            </div>
+          ))}
+          {typing && wn < WELCOME_MSGS.length && (
+            <div className="flex gap-2 items-end"><span className="shrink-0 flex items-center justify-center rounded-full text-lg" style={{ width: 36, height: 36, background: "#D91E2B" }}>🥊</span><div className="rounded-2xl px-4 py-3" style={{ background: "#1E1D22", border: "1px solid #3a3840" }}><Dots /></div></div>
+          )}
+        </div>
+        {wn >= WELCOME_MSGS.length && (
+          <div className="relative w-full flex flex-col gap-2 mt-6" style={{ maxWidth: 380, animation: "gPop .6s both" }}>
+            <button onClick={() => finishWelcome(true)} data-testid="welcome-go" className="relative overflow-hidden rounded-2xl py-4 text-lg font-black" style={{ background: "linear-gradient(90deg,#D91E2B,#FF4A57)", color: "#fff" }}>
+              بزن بریم! 🚀
+              <span aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, width: 60, background: "linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent)", animation: "gShine 2.4s infinite" }} />
+            </button>
+            <button onClick={() => finishWelcome(false)} className="py-2 text-xs font-bold" style={{ color: "#CFC9BF" }}>بعداً</button>
+          </div>
+        )}
+      </div>
+    );
+  }
+  if (idx < 0 || !steps) return null;
+  const st = steps[idx], last = idx === steps.length - 1;
+  const bw = Math.min(330, vw.w - 24);
+  const cx = rect ? rect.x + rect.w / 2 : vw.w / 2;
+  const left = Math.max(12, Math.min(vw.w - bw - 12, cx - bw / 2));
+  const below = rect ? rect.y + rect.h / 2 < vw.h * 0.55 : true;
+  const top = rect ? (below ? rect.y + rect.h + 22 : undefined) : Math.max(80, vw.h * 0.3);
+  const bottom = rect && !below ? vw.h - rect.y + 22 : undefined;
+  const pad = 6;
+  return (
+    <div data-testid="guide" dir={APP_DIR} className="fixed inset-0" style={{ ...F, zIndex: 5000 }}>
+      <style>{css}</style>
+      {rect ? (<>
+        <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: Math.max(0, rect.y - pad), background: "rgba(0,0,0,.72)" }} />
+        <div style={{ position: "absolute", left: 0, right: 0, top: rect.y + rect.h + pad, bottom: 0, background: "rgba(0,0,0,.72)" }} />
+        <div style={{ position: "absolute", left: 0, width: Math.max(0, rect.x - pad), top: rect.y - pad, height: rect.h + pad * 2, background: "rgba(0,0,0,.72)" }} />
+        <div style={{ position: "absolute", left: rect.x + rect.w + pad, right: 0, top: rect.y - pad, height: rect.h + pad * 2, background: "rgba(0,0,0,.72)" }} />
+        <div style={{ position: "absolute", left: rect.x - pad, top: rect.y - pad, width: rect.w + pad * 2, height: rect.h + pad * 2, borderRadius: 18, border: "3px solid #FF4A57", animation: "gRing 1.4s ease-out infinite" }} />
+        <div style={{ position: "absolute", left: rect.x - pad, top: rect.y - pad, width: rect.w + pad * 2, height: rect.h + pad * 2, borderRadius: 18, border: "2px solid #FF4A57" }} />
+      </>) : <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.72)" }} />}
+      <div key={gid + idx} style={{ position: "absolute", left, top, bottom, width: bw, animation: "gPop .5s cubic-bezier(.2,.9,.3,1.2) both" }}>
+        {rect && <div aria-hidden="true" style={{ position: "absolute", [below ? "top" : "bottom"]: -14, left: Math.max(18, Math.min(bw - 30, cx - left - 8)), width: 0, height: 0, borderLeft: "9px solid transparent", borderRight: "9px solid transparent", [below ? "borderBottom" : "borderTop"]: "14px solid #1E1D22", animation: "gArrow 1s ease-in-out infinite", ...(below ? {} : { animationDirection: "reverse" }) }} />}
+        <div className="rounded-3xl p-4" style={{ background: "linear-gradient(160deg,#26242A,#17161A)", border: "1px solid #4a4850", color: "#F3EEE6" }}>
+          <div className="flex items-center gap-2 mb-2">
+            <span className="flex items-center justify-center rounded-full text-base" style={{ width: 32, height: 32, background: "#D91E2B" }}>🥊</span>
+            <span className="text-sm font-black flex-1">{st.t}</span>
+            <span className="text-[11px]" style={{ color: "#CFC9BF" }}>{idx + 1}/{steps.length}</span>
+          </div>
+          <div className="text-sm leading-7 min-h-[48px]">{typing ? <Dots /> : st.x}</div>
+          <div className="flex items-center gap-2 mt-3">
+            <button onClick={() => (last ? done() : setIdx(idx + 1))} data-testid="guide-next" className="flex-1 rounded-xl py-2.5 text-sm font-black" style={{ background: "#D91E2B", color: "#fff" }}>{last ? "فهمیدم ✓" : "بعدی ‹"}</button>
+            {!last && <button onClick={done} className="rounded-xl px-3 py-2.5 text-xs font-bold" style={{ background: "#2c2a31", color: "#CFC9BF" }}>رد کردن</button>}
+          </div>
+          <button onClick={skipAll} className="w-full text-[11px] pt-2" style={{ color: "#8A8790" }}>دیگه راهنما نشون نده</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function TipsScreen({ title, items, onBack, headerExtra }) {
   const [open, setOpen] = useState(0);
   const [q, setQ] = useState("");
@@ -11809,6 +11986,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
     { color: "#4DA3FF", key: "info-faq", label: tr("سوالات متداول"), icon: MenuQuestionIcon },
     { color: "#D91E2B", key: "info-gear", label: tr("وسایل بوکس"), icon: MenuGloveIcon },
     { color: "#8FA3B8", key: "info-rules", label: tr("قوانین و مقررات"), icon: MenuRulesIcon },
+    { color: "#F5C84B", key: "guide", label: tr("راهنمای اپ"), icon: MenuTipIcon },
     { color: "#D91E2B", key: "invite", label: tr("دعوت از دوستان"), icon: MenuInviteIcon },
     { color: "#4DA3FF", key: "language", label: tr("تغییر زبان") + " / Language", icon: MenuGlobeIcon },
     // پشتیبانی برای همه‌ی کاربران بازه (فقط متنی)؛ مهمان قبل از ارسال پیام باید وارد حساب بشه
@@ -12183,6 +12361,8 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
                       setMenuOpen(false);
                       if (item.key === "support") {
                         onOpenSupport?.();
+                      } else if (item.key === "guide") {
+                        window.__replayGuide && window.__replayGuide();
                       } else if (item.key === "invite") {
                         setInviteOpen(true);
                       } else if (item.key === "webapp") {
@@ -16311,6 +16491,7 @@ function App() {
           }
         `}</style>
         <IosInstallHint />
+        <GuideLayer step={step} menuOpen={menuOpen} name={profileName} />
         <PhoneMock bgImage={getScreenBackground(step)} fullBg={usesHomeBg(step)} pencil={!(usesHomeBg(step) || step === "subscription" || step === "profile" || step === "lesson" || (typeof step === "string" && step.startsWith("curriculum-")))}>
           <TopNotch />
           <NetworkBanner />
