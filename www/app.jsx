@@ -1885,6 +1885,7 @@ function SplashScreen({ onStart, loading }) {
               {tr("شروع کن")}</button>
             <p style={{ fontFamily: "Vazirmatn, sans-serif", color: "#55535a" }} className="text-xs text-center">
               {tr("ثبت‌نام رایگان با ایمیل")}</p>
+            <button onClick={() => window.__openPrivacy && window.__openPrivacy()} data-testid="splash-privacy" style={{ fontFamily: "Vazirmatn, sans-serif", color: "#8A8790" }} className="w-full text-[11px] text-center mt-2 underline">با شروع، حریم خصوصی و شرایط استفاده را می‌پذیری</button>
           </>
         )}
       </div>
@@ -3908,6 +3909,7 @@ function TimerScreen({ onBack }) {
   const active = mode !== "idle";
   const timeLeft = loc ? loc.left : 0;
   const prog = loc ? loc.into / loc.seg.dur : 1;
+  useEffect(() => { if (mode === "done") logActivity("timer", { min: tl.total / 60000 }); }, [mode]);
   const nextSeg = loc ? tl.segs[loc.i + 1] : null;
   const phaseName = (s) =>
     s.type === "prep" ? tr("آماده‌سازی") : s.type === "rest" ? tr("استراحت") : tr("راند {n}", { n: s.idx });
@@ -4824,11 +4826,15 @@ function DrillRun({ section, levelIdx, minutes, gap, rest, sound, meaning, audio
   const lv0 = section === "guard" ? DR_GUARD : (typeof gap === "number" ? { ...DR_LEVELS[section][levelIdx], gap } : DR_LEVELS[section][levelIdx]);
   const lv = section === "guard" || !rest ? lv0 : { ...lv0, pause: rest };
   const [restLeft, setRestLeft] = useState(null); // شمارش معکوس بعد از هر ترکیب
+  const logRef = useRef({ t0: 0, totalMin: 0 });
+  logRef.current.totalMin = section === "guard" ? DR_GUARD.fixedMinutes : minutes;
+  useEffect(() => () => { const l = logRef.current; if (l.t0) { const m = (Date.now() - l.t0) / 60000; if (m >= 1) logActivity("callout", { min: Math.min(m, l.totalMin + 0.5) }); } }, []);
   const totalMs = (section === "guard" ? DR_GUARD.fixedMinutes : minutes) * 60000;
   const PREP_MS = 5000;
   const holdMs = section === "guard" ? 0 : 1500; // بعد از این مدت کد کمرنگ می‌شه (۰ = همیشه نمایان)
 
   const [mode, setMode] = useState("load"); // load | prep | run | paused | done
+  useEffect(() => { if (mode === "run" && !logRef.current.t0) logRef.current.t0 = Date.now(); }, [mode]);
   const [clock, setClock] = useState(0);
   const [shown, setShown] = useState(null);
   const [draft, setDraft] = useState(null); // پیش‌نویس ترکیب فعلی: { combo: [...کدها], i: شاخص آخرین کد پخش‌شده (-1 = هنوز هیچ‌کدوم) }
@@ -5341,6 +5347,7 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
 
   const stop = () => {
     const r = R.current;
+    if (r.t0) { const m = (Date.now() - r.t0) / 60000; r.t0 = 0; if (m >= 1) logActivity("rhythm", { min: Math.min(m, cfg.min + 0.5) }); }
     clearInterval(r.timer);
     try { r.mp && r.mp.close(); } catch {}
     r.mp = null;
@@ -5437,6 +5444,7 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
       } catch { abort(); gate.fail(); return; }
       R.current.ctx = ctx;
       R.current.mp = mp;
+      R.current.t0 = Date.now();
       if (mp) { mp.start(); mp.load(); }
       R.current.lead = rhLead(R.current.buf);
       try { window.Capacitor?.Plugins?.KeepAwake?.keepAwake?.(); navigator.wakeLock?.request("screen").then((l) => { R.current.lock = l; }).catch(() => {}); } catch {}
@@ -5679,6 +5687,7 @@ function ShockScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
   const stopPreview = () => { prevRef.current && prevRef.current.close(); prevRef.current = null; };
   const stop = () => {
     const r = R.current;
+    if (r.t0) { const m = (Date.now() - r.t0) / 60000; r.t0 = 0; if (m >= 1) logActivity("shock", { min: Math.min(m, cfg.min + 0.5) }); }
     clearInterval(r.timer);
     try { r.mp && r.mp.close(); r.ctx && r.ctx.close(); } catch {}
     try { window.Capacitor?.Plugins?.KeepAwake?.allowSleep?.(); r.lock?.release?.(); } catch {}
@@ -5753,7 +5762,7 @@ function ShockScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
         if (!m) throw new Error("net");
         if (m.BEEP) { const res = await fetch(m.BEEP); if (!res.ok) throw new Error("net"); buf = await ctx.decodeAudioData(await res.arrayBuffer()); }
       } catch { abort(); gate.fail(); return; }
-      R.current = { ctx, mp, buf };
+      R.current = { ctx, mp, buf, t0: Date.now() };
       if (mp) { mp.start(); mp.load(); }
       try { window.Capacitor?.Plugins?.KeepAwake?.keepAwake?.(); navigator.wakeLock?.request("screen").then((l) => { R.current.lock = l; }).catch(() => {}); } catch {}
       setLive({ phase: "prep", combo: [], i: -1, on: null, fired: 0, left: cfg.min * 60, count: 5 });
@@ -6196,6 +6205,7 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
     const item = { t: Date.now(), type: cfg.type, sec: Math.round(r.ms / 1000), m: Math.round(r.m), kcal: Math.round(r.kcal), tag: preset?.tag, splits: r.splits, pts: r.pts.filter((_, i) => i % Math.ceil(r.pts.length / 150 || 1) === 0).map((p) => [+p.lat.toFixed(5), +p.lng.toFixed(5)]) };
     AppStorage.set("run-active", "");
     const saved = item.sec >= 60;
+    if (saved) logActivity("run", { min: item.sec / 60, km: item.m / 1000, kcal: item.kcal });
     if (saved) { const next = [item, ...hist].slice(0, 200); setHist(next); AppStorage.set(runKey(accountId), JSON.stringify(next)); apiSyncRuns(authToken, [item]); }
     release();
     setLive((x) => ({ ...x, ...item, done: true, saved }));
@@ -7516,6 +7526,325 @@ const GEAR_ITEMS = [
   { text: tr("کیسه گلابی فنری"), image: SPRINGBAG_SRC },
 ];
 
+// ---------- فعالیت، ردیف روزانه، سطح و دستاورد ----------
+const ACT = { id: "guest", token: "", state: null, ready: null, subs: new Set(), toast: new Set(), timer: null };
+const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const dayShift = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
+const ACT_KINDS = { run: ["دویدن", "🏃", "#FF4A57"], callout: ["کال‌اوت", "📣", "#F5A524"], rhythm: ["شدو ریتمیک", "👏", "#4DA3FF"], shock: ["شوک ضربات", "⚡", "#39FF88"], workout: ["برنامه تمرینی", "🏋️", "#B58CFF"], timer: ["تایمر", "⏱️", "#FF7A45"], lesson: ["درس ویدیویی", "🎬", "#2BB6C7"] };
+const ACT_LEVELS = [0, 100, 300, 600, 1000, 1600, 2400, 3500, 5000, 7000];
+const ACT_LEVEL_NAMES = ["تازه‌کار", "مبتدی", "آماتور", "رقیب", "باتجربه", "حرفه‌ای", "ستاره", "قهرمان", "استاد", "افسانه"];
+const ACT_ACH = [
+  ["first", "🥊", "اولین قدم", "اولین تمرینت رو ثبت کن", 1, (s) => s.sessions],
+  ["s10", "💪", "ده جلسه", "۱۰ جلسه تمرین", 10, (s) => s.sessions],
+  ["s50", "🔥", "پنجاه جلسه", "۵۰ جلسه تمرین", 50, (s) => s.sessions],
+  ["s100", "🏅", "صد جلسه", "۱۰۰ جلسه تمرین", 100, (s) => s.sessions],
+  ["s250", "👑", "۲۵۰ جلسه", "۲۵۰ جلسه تمرین", 250, (s) => s.sessions],
+  ["st3", "🔥", "سه روز پشت‌سرهم", "۳ روز بدون وقفه", 3, (s) => s.best],
+  ["st7", "🌟", "یک هفته ردیف", "۷ روز بدون وقفه", 7, (s) => s.best],
+  ["st14", "⚡", "دو هفته ردیف", "۱۴ روز بدون وقفه", 14, (s) => s.best],
+  ["st30", "🏆", "یک ماه ردیف", "۳۰ روز بدون وقفه", 30, (s) => s.best],
+  ["st60", "💎", "دو ماه ردیف", "۶۰ روز بدون وقفه", 60, (s) => s.best],
+  ["st100", "🐉", "صد روز ردیف", "۱۰۰ روز بدون وقفه", 100, (s) => s.best],
+  ["m60", "⏳", "یک ساعت تمرین", "۶۰ دقیقه تمرین در کل", 60, (s) => s.minutes],
+  ["m300", "⌛", "پنج ساعت تمرین", "۳۰۰ دقیقه تمرین در کل", 300, (s) => s.minutes],
+  ["m1000", "🕰️", "هزار دقیقه", "۱۰۰۰ دقیقه تمرین در کل", 1000, (s) => s.minutes],
+  ["m3000", "🌌", "سه هزار دقیقه", "۳۰۰۰ دقیقه تمرین در کل", 3000, (s) => s.minutes],
+  ["k10", "👟", "ده کیلومتر", "۱۰ کیلومتر دویدن در کل", 10, (s) => s.km],
+  ["k42", "🏃", "ماراتن جمع‌شده", "۴۲ کیلومتر دویدن در کل", 42, (s) => s.km],
+  ["k100", "🚀", "صد کیلومتر", "۱۰۰ کیلومتر دویدن در کل", 100, (s) => s.km],
+  ["k250", "🌍", "۲۵۰ کیلومتر", "۲۵۰ کیلومتر دویدن در کل", 250, (s) => s.km],
+  ["r5", "🎽", "پنج کیلومتر یک‌جا", "در یک روز ۵ کیلومتر بدو", 5, (s) => s.maxKm],
+  ["r10", "🥇", "ده کیلومتر یک‌جا", "در یک روز ۱۰ کیلومتر بدو", 10, (s) => s.maxKm],
+  ["c10", "📣", "استاد کال‌اوت", "۱۰ جلسه کال‌اوت", 10, (s) => s.kind.callout || 0],
+  ["ry10", "👏", "ریتم‌شناس", "۱۰ جلسه شدو ریتمیک", 10, (s) => s.kind.rhythm || 0],
+  ["sh10", "⚡", "شوک‌زن", "۱۰ جلسه شوک ضربات", 10, (s) => s.kind.shock || 0],
+  ["early", "🌅", "سحرخیز", "۵ تمرین قبل از ۷ صبح", 5, (s) => s.early],
+  ["night", "🌙", "شب‌زنده", "۵ تمرین بعد از ۹ شب", 5, (s) => s.night],
+  ["week5", "📅", "هفته‌ی پرانرژی", "در ۷ روز اخیر ۵ روز تمرین کن", 5, (s) => s.last7],
+  ["mix5", "🎯", "همه‌فن‌حریف", "۵ نوع تمرین مختلف امتحان کن", 5, (s) => s.kindsUsed],
+  ["les20", "🎬", "دانش‌آموز", "۲۰ درس ویدیویی ببین", 20, (s) => s.kind.lesson || 0],
+  ["goal7", "🎖️", "هدف‌گذار", "۷ روز به هدف روزانه برس", 7, (s) => s.goalDays],
+];
+function actMerge(a, b) {
+  const out = { days: { ...(a?.days || {}) }, ach: { ...(b?.ach || {}), ...(a?.ach || {}) } };
+  Object.entries(b?.days || {}).forEach(([k, d]) => {
+    const x = out.days[k];
+    if (!x) { out.days[k] = d; return; }
+    const kinds = { ...x.k };
+    Object.entries(d.k || {}).forEach(([n, v]) => { kinds[n] = Math.max(kinds[n] || 0, v); });
+    out.days[k] = { m: Math.max(x.m, d.m), n: Math.max(x.n, d.n), km: Math.max(x.km, d.km), kc: Math.max(x.kc, d.kc), e: Math.max(x.e || 0, d.e || 0), o: Math.max(x.o || 0, d.o || 0), k: kinds };
+  });
+  return out;
+}
+function actStats(st, goal = 20) {
+  const days = st?.days || {};
+  const keys = Object.keys(days).sort();
+  const s = { sessions: 0, minutes: 0, km: 0, kcal: 0, maxKm: 0, early: 0, night: 0, kind: {}, kindMin: {}, goalDays: 0, maxMin: 0 };
+  keys.forEach((k) => {
+    const d = days[k];
+    s.sessions += d.n; s.minutes += d.m; s.km += d.km; s.kcal += d.kc; s.maxKm = Math.max(s.maxKm, d.km); s.early += d.e || 0; s.night += d.o || 0; s.maxMin = Math.max(s.maxMin, d.m);
+    if (d.m >= goal) s.goalDays++;
+    Object.entries(d.k || {}).forEach(([n, v]) => { s.kind[n] = (s.kind[n] || 0) + v; });
+  });
+  s.kindsUsed = Object.keys(s.kind).length;
+  const has = (k) => Boolean(days[k] && days[k].n > 0);
+  let streak = 0, i = has(dayKey(dayShift(0))) ? 0 : -1;
+  while (has(dayKey(dayShift(i)))) { streak++; i--; }
+  s.streak = streak; s.today = has(dayKey(dayShift(0)));
+  let best = 0, run = 0, prev = null;
+  keys.filter(has).forEach((k) => { const t = new Date(k + "T12:00:00").getTime(); run = prev && Math.round((t - prev) / 864e5) === 1 ? run + 1 : 1; best = Math.max(best, run); prev = t; });
+  s.best = Math.max(best, streak);
+  s.last7 = [0, 1, 2, 3, 4, 5, 6].filter((n) => has(dayKey(dayShift(-n)))).length;
+  s.xp = Math.round(s.minutes * 2 + s.km * 15 + s.sessions * 10);
+  s.level = ACT_LEVELS.filter((x) => s.xp >= x).length - 1;
+  const lo = ACT_LEVELS[s.level], hi = ACT_LEVELS[s.level + 1];
+  s.levelPct = hi ? (s.xp - lo) / (hi - lo) : 1; s.xpNext = hi ? hi - s.xp : 0;
+  s.todayMin = days[dayKey()]?.m || 0;
+  return s;
+}
+const actGoal = () => Number(ACT.goal) || 20;
+function actNotify() { ACT.subs.forEach((f) => f()); }
+async function actApi(method, body) {
+  if (DEMO_MODE || !ACT.token) return null;
+  try {
+    const res = await apiFetch(`${API_BASE_URL}/activity`, { method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${ACT.token}` }, ...(body && { body: JSON.stringify(body) }) });
+    const data = await res.json().catch(() => ({}));
+    return res.ok && data.ok ? data : null;
+  } catch { return null; }
+}
+function actSync() {
+  clearTimeout(ACT.timer);
+  ACT.timer = setTimeout(async () => {
+    const st = ACT.state;
+    if (!st) return;
+    const keep = Object.fromEntries(Object.entries(st.days).sort().slice(-400));
+    const r = await actApi("PUT", { days: keep, ach: st.ach });
+    if (r?.state) { ACT.state = actMerge(ACT.state, r.state); AppStorage.set("activity_v1_" + ACT.id, JSON.stringify(ACT.state)); actNotify(); }
+  }, 3500);
+}
+function setActivityAccount(id, token) {
+  if (ACT.id === id && ACT.ready && ACT.token === token) return;
+  ACT.id = id || "guest"; ACT.token = token || ""; ACT.state = null;
+  ACT.ready = (async () => {
+    let local = { days: {}, ach: {} };
+    try { const v = await AppStorage.get("activity_v1_" + ACT.id); if (v) local = JSON.parse(v); } catch {}
+    ACT.goal = Number(await AppStorage.get("daily_goal")) || 20;
+    ACT.state = local; actNotify();
+    const r = await actApi("GET");
+    if (r?.state) { ACT.state = actMerge(ACT.state, r.state); AppStorage.set("activity_v1_" + ACT.id, JSON.stringify(ACT.state)); actNotify(); }
+  })();
+}
+async function logActivity(kind, { min = 0, km = 0, kcal = 0 } = {}) {
+  if (!(min >= 0.5)) return;
+  await ACT.ready;
+  const st = ACT.state || (ACT.state = { days: {}, ach: {} });
+  const k = dayKey(), h = new Date().getHours();
+  const d = st.days[k] || (st.days[k] = { m: 0, n: 0, km: 0, kc: 0, k: {}, e: 0, o: 0 });
+  d.m = +(d.m + min).toFixed(2); d.n++; d.km = +(d.km + km).toFixed(3); d.kc = Math.round(d.kc + (kcal || min * 7));
+  d.k[kind] = (d.k[kind] || 0) + 1;
+  if (h < 7) d.e = (d.e || 0) + 1;
+  if (h >= 21) d.o = (d.o || 0) + 1;
+  const s = actStats(st, actGoal());
+  ACT_ACH.forEach(([id, icon, name, desc, target, val]) => {
+    if (!st.ach[id] && val(s) >= target) { st.ach[id] = Date.now(); ACT.toast.forEach((f) => f({ id, icon, name, desc })); }
+  });
+  AppStorage.set("activity_v1_" + ACT.id, JSON.stringify(st));
+  actNotify(); actSync();
+}
+function useActivity() {
+  const [, tick] = useState(0);
+  useEffect(() => { const f = () => tick((n) => n + 1); ACT.subs.add(f); return () => ACT.subs.delete(f); }, []);
+  return { st: ACT.state, stats: actStats(ACT.state, actGoal()) };
+}
+function useCountUp(v, ms = 1000) {
+  const [x, setX] = useState(0);
+  useEffect(() => {
+    let raf, t0 = null;
+    const f = (t) => { t0 = t0 ?? t; const p = Math.min(1, (t - t0) / ms); setX(v * (1 - Math.pow(1 - p, 3))); if (p < 1) raf = requestAnimationFrame(f); };
+    raf = requestAnimationFrame(f);
+    return () => cancelAnimationFrame(raf);
+  }, [v]);
+  return x;
+}
+const faN = (n) => Number(n).toLocaleString("fa-IR");
+const ACT_CSS = "@keyframes acFlame{0%,100%{transform:scale(1) rotate(-3deg)}50%{transform:scale(1.14) rotate(3deg)}}@keyframes acPulse{0%,100%{opacity:.5;transform:scale(1)}50%{opacity:1;transform:scale(1.15)}}@keyframes acGrow{from{transform:scaleY(0)}to{transform:scaleY(1)}}@keyframes acShine{0%{transform:translateX(-140%) skewX(-20deg)}100%{transform:translateX(260%) skewX(-20deg)}}@keyframes acHalo{0%,100%{transform:translate(-10%,-6%) scale(1)}50%{transform:translate(26%,18%) scale(1.25)}}@keyframes acPop{0%{transform:translateY(-60px) scale(.8);opacity:0}60%{transform:translateY(6px) scale(1.03);opacity:1}100%{transform:none;opacity:1}}@keyframes acBurst{0%{transform:translate(0,0) scale(1);opacity:1}100%{transform:translate(var(--dx),var(--dy)) scale(.3);opacity:0}}@keyframes acIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}";
+function StreakPill({ onOpen }) {
+  const { stats: s } = useActivity();
+  const goal = actGoal(), pct = Math.min(1, s.todayMin / goal);
+  return (
+    <button onClick={onOpen} data-testid="streak-pill" className="w-full flex items-center gap-3 rounded-2xl px-4 py-3 mt-4 relative overflow-hidden" style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", background: "linear-gradient(120deg,#2a0c10,#17161A 60%)", border: `1px solid ${s.today ? "#FF4A57" : "#3a3840"}`, textAlign: "start" }}>
+      <style>{ACT_CSS}</style>
+      <span aria-hidden="true" style={{ position: "absolute", left: -30, top: -30, width: 120, height: 120, borderRadius: "50%", background: "radial-gradient(circle, rgba(255,74,87,.35), transparent 70%)", animation: "acPulse 2.6s infinite" }} />
+      <span className="relative" style={{ fontSize: 30, display: "inline-block", animation: s.streak ? "acFlame 1.2s ease-in-out infinite" : "none", filter: s.streak ? "none" : "grayscale(1)", opacity: s.streak ? 1 : 0.5 }}>🔥</span>
+      <span className="relative flex-1">
+        <span className="block text-sm font-black">{s.streak ? `${faN(s.streak)} روز پشت‌سرهم` : "ردیف روزانه رو شروع کن"}</span>
+        <span className="block text-[11px]" style={{ color: "#CFC9BF" }}>{s.today ? "امروز تمرین کردی ✓" : "امروز هنوز تمرین نکردی"} • سطح {faN(s.level + 1)}: {ACT_LEVEL_NAMES[s.level]}</span>
+        <span className="block mt-1.5" style={{ height: 5, borderRadius: 3, background: "#2c2a31", overflow: "hidden" }}><span className="block" style={{ height: "100%", width: `${pct * 100}%`, background: "linear-gradient(90deg,#D91E2B,#FF9A45)", transition: "width 1s" }} /></span>
+      </span>
+      <span className="relative" style={{ color: "#CFC9BF" }}>‹</span>
+    </button>
+  );
+}
+function AchievementToast() {
+  const [q, setQ] = useState([]);
+  useEffect(() => { const f = (a) => setQ((x) => [...x, a]); ACT.toast.add(f); return () => ACT.toast.delete(f); }, []);
+  const cur = q[0];
+  useEffect(() => { if (!cur) return; const t = setTimeout(() => setQ((x) => x.slice(1)), 4800); return () => clearTimeout(t); }, [cur]);
+  if (!cur) return null;
+  return (
+    <div data-testid="ach-toast" dir={APP_DIR} className="fixed left-0 right-0 flex justify-center px-4 pointer-events-none" style={{ top: "max(14px, env(safe-area-inset-top))", zIndex: 7000, fontFamily: "Vazirmatn, sans-serif" }}>
+      <style>{ACT_CSS}</style>
+      <div key={cur.id} className="relative flex items-center gap-3 rounded-3xl px-4 py-3 w-full overflow-hidden" style={{ maxWidth: 360, background: "linear-gradient(120deg,#3a0d12,#17161A)", border: "1px solid #F5C84B", color: "#F3EEE6", animation: "acPop .7s cubic-bezier(.2,.9,.3,1.2) both" }}>
+        <span aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, width: 50, background: "linear-gradient(90deg,transparent,rgba(255,255,255,.3),transparent)", animation: "acShine 1.8s .3s 2" }} />
+        {Array.from({ length: 14 }, (_, i) => <i key={i} style={{ position: "absolute", right: 38, top: "50%", width: 6, height: 6, borderRadius: 3, background: ["#F5C84B", "#FF4A57", "#39FF88", "#4DA3FF"][i % 4], "--dx": `${Math.cos(i * 0.45) * 110 - 40}px`, "--dy": `${Math.sin(i * 1.7) * 50}px`, animation: `acBurst 1.3s ${0.2 + i * 0.03}s ease-out both` }} />)}
+        <span className="relative flex items-center justify-center rounded-full" style={{ width: 52, height: 52, fontSize: 28, background: "radial-gradient(circle,#F5C84B,#B7791F)" }}>{cur.icon}</span>
+        <span className="relative flex-1"><span className="block text-[11px] font-black" style={{ color: "#F5C84B" }}>دستاورد جدید!</span><span className="block text-base font-black">{cur.name}</span><span className="block text-[11px]" style={{ color: "#CFC9BF" }}>{cur.desc}</span></span>
+      </div>
+    </div>
+  );
+}
+function StatsScreen({ onBack }) {
+  const { st, stats: s } = useActivity();
+  const [goal, setGoal] = useState(actGoal());
+  const [go, setGo] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setGo(true), 80); return () => clearTimeout(t); }, []);
+  const c = { sessions: useCountUp(s.sessions), minutes: useCountUp(Math.round(s.minutes)), km: useCountUp(s.km), kcal: useCountUp(s.kcal) };
+  const F = { fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" };
+  const card = { background: "#17161A", border: "1px solid #2c2a31", borderRadius: 20, padding: 14 };
+  const days = st?.days || {};
+  const week = [6, 5, 4, 3, 2, 1, 0].map((n) => { const d = dayShift(-n); return { m: days[dayKey(d)]?.m || 0, l: d.toLocaleDateString("fa-IR", { weekday: "short" }), today: n === 0 }; });
+  const top = Math.max(goal, ...week.map((w) => w.m), 1);
+  const heat = Array.from({ length: 35 }, (_, i) => { const d = dayShift(i - 34); return { m: days[dayKey(d)]?.m || 0, today: i === 34 }; });
+  const R = 46, C = 2 * Math.PI * R;
+  const kindTotal = Object.values(s.kind).reduce((a, b) => a + b, 0) || 1;
+  const unlocked = ACT_ACH.filter(([id]) => st?.ach?.[id]).length;
+  const setG = (v) => { setGoal(v); ACT.goal = v; AppStorage.set("daily_goal", String(v)); actNotify(); };
+  return (
+    <div className="flex-1 overflow-y-auto px-5 pt-3 pb-10 relative" dir={APP_DIR} style={F} data-testid="stats">
+      <style>{ACT_CSS}</style>
+      <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden"><div style={{ position: "absolute", left: "-10%", top: "4%", width: 340, height: 340, borderRadius: "50%", background: "radial-gradient(circle, rgba(217,30,43,.26), transparent 70%)", animation: "acHalo 22s ease-in-out infinite" }} /><div style={{ position: "absolute", right: "-25%", top: "40%", width: 320, height: 320, borderRadius: "50%", background: "radial-gradient(circle, rgba(77,163,255,.14), transparent 70%)", animation: "acHalo 30s ease-in-out infinite reverse" }} /></div>
+      <div className="relative flex items-center justify-between mb-3"><button onClick={onBack} className="text-sm rounded-lg px-3 py-1.5 font-bold" style={{ color: "#0B0B0D", background: "#DAD6CE" }}>{tr("› بازگشت")}</button><h1 className="text-lg font-black">آمار و دستاوردها</h1></div>
+      <div className="relative rounded-3xl p-4 flex items-center gap-4" style={{ background: "linear-gradient(135deg,#34090e,#17161A 70%)", border: "1px solid #D91E2B", animation: "acIn .6s both" }}>
+        <svg viewBox="0 0 110 110" style={{ width: 108, height: 108, flexShrink: 0 }}>
+          <defs><linearGradient id="acG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#FF4A57" /><stop offset="1" stopColor="#F5C84B" /></linearGradient></defs>
+          <circle cx="55" cy="55" r={R} fill="none" stroke="#2c2a31" strokeWidth="9" />
+          <circle cx="55" cy="55" r={R} fill="none" stroke="url(#acG)" strokeWidth="9" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={go ? C * (1 - s.levelPct) : C} transform="rotate(-90 55 55)" style={{ transition: "stroke-dashoffset 1.4s cubic-bezier(.2,.8,.2,1)" }} />
+          <text x="55" y="53" textAnchor="middle" fontSize="30" fontWeight="900" fill="#F3EEE6" style={F}>{faN(s.level + 1)}</text>
+          <text x="55" y="72" textAnchor="middle" fontSize="10" fill="#CFC9BF" style={F}>سطح</text>
+        </svg>
+        <div className="flex-1 min-w-0">
+          <div className="text-xl font-black">{ACT_LEVEL_NAMES[s.level]}</div>
+          <div className="text-xs mb-2" style={{ color: "#CFC9BF" }}>{faN(s.xp)} امتیاز{s.xpNext ? ` • ${faN(s.xpNext)} تا سطح بعد` : " • بالاترین سطح"}</div>
+          <div className="flex items-center gap-2"><span style={{ fontSize: 30, animation: s.streak ? "acFlame 1.2s infinite" : "none", filter: s.streak ? "none" : "grayscale(1)" }}>🔥</span><div><div className="text-2xl font-black leading-none">{faN(s.streak)} <span className="text-xs font-bold">روز ردیف</span></div><div className="text-[11px]" style={{ color: "#CFC9BF" }}>رکورد: {faN(s.best)} روز</div></div></div>
+        </div>
+      </div>
+      <div className="relative grid grid-cols-4 gap-2 mt-3">
+        {[["جلسه", faN(Math.round(c.sessions)), "#FF4A57"], ["دقیقه", faN(Math.round(c.minutes)), "#4DA3FF"], ["کیلومتر", faN(c.km.toFixed(1)), "#39FF88"], ["کالری", faN(Math.round(c.kcal)), "#F5C84B"]].map(([l, v, col], i) => (
+          <div key={l} style={{ ...card, padding: "10px 4px", textAlign: "center", animation: `acIn .5s ${0.1 + i * 0.08}s both` }}><div className="text-lg font-black" style={{ color: col }}>{v}</div><div className="text-[10px]" style={{ color: "#CFC9BF" }}>{l}</div></div>
+        ))}
+      </div>
+      <div className="relative mt-3" style={{ ...card, animation: "acIn .5s .3s both" }}>
+        <div className="flex justify-between items-center mb-2"><span className="text-sm font-black">این هفته</span><span className="text-[11px]" style={{ color: "#CFC9BF" }}>هدف روزانه {faN(goal)} دقیقه</span></div>
+        <div className="flex items-end gap-2" dir="ltr" style={{ height: 110 }}>
+          {week.map((w, i) => (
+            <div key={i} className="flex-1 flex flex-col items-center justify-end h-full gap-1">
+              <div className="text-[10px]" style={{ color: "#CFC9BF" }}>{w.m ? faN(Math.round(w.m)) : ""}</div>
+              <div style={{ width: "100%", height: `${Math.max(4, (w.m / top) * 100)}%`, borderRadius: 8, background: w.m >= goal ? "linear-gradient(180deg,#39FF88,#12914A)" : w.m ? "linear-gradient(180deg,#FF4A57,#D91E2B)" : "#2c2a31", transformOrigin: "bottom", animation: `acGrow .7s ${i * 0.07}s both` }} />
+              <div className="text-[10px]" style={{ color: w.today ? "#F5C84B" : "#8A8790", fontWeight: w.today ? 900 : 400 }}>{w.l}</div>
+            </div>
+          ))}
+        </div>
+        <TimerStepper label="هدف روزانه (دقیقه)" value={goal} min={10} max={180} step={5} onChange={setG} />
+      </div>
+      <div className="relative mt-3" style={{ ...card, animation: "acIn .5s .4s both" }}>
+        <div className="text-sm font-black mb-2">۵ هفته‌ی اخیر</div>
+        <div className="grid gap-1.5" dir="ltr" style={{ gridTemplateColumns: "repeat(7,1fr)" }}>
+          {heat.map((h, i) => <div key={i} style={{ aspectRatio: "1", borderRadius: 7, background: h.m <= 0 ? "#26242A" : `rgba(255,74,87,${0.3 + Math.min(1, h.m / goal) * 0.7})`, border: h.today ? "2px solid #F5C84B" : "none", animation: h.today ? "acPulse 1.8s infinite" : "none" }} />)}
+        </div>
+      </div>
+      {Object.keys(s.kind).length > 0 && (
+        <div className="relative mt-3" style={{ ...card, animation: "acIn .5s .5s both" }}>
+          <div className="text-sm font-black mb-2">نوع تمرین‌ها</div>
+          {Object.entries(s.kind).sort((a, b) => b[1] - a[1]).map(([k, v]) => { const K = ACT_KINDS[k] || [k, "•", "#888"]; return (
+            <div key={k} className="flex items-center gap-2 mb-1.5 text-xs"><span style={{ width: 24 }}>{K[1]}</span><span style={{ width: 82 }}>{K[0]}</span><div className="flex-1" style={{ height: 8, borderRadius: 4, background: "#26242A", overflow: "hidden" }}><div style={{ height: "100%", width: go ? `${(v / kindTotal) * 100}%` : 0, background: K[2], transition: "width 1.1s" }} /></div><span style={{ width: 28, textAlign: "end" }}>{faN(v)}</span></div>
+          ); })}
+        </div>
+      )}
+      <div className="relative mt-3" style={{ ...card, animation: "acIn .5s .6s both" }}>
+        <div className="text-sm font-black mb-2">رکوردها</div>
+        <div className="grid grid-cols-2 gap-2 text-xs">
+          {[["بیشترین ردیف", `${faN(s.best)} روز`], ["پرکارترین روز", `${faN(Math.round(s.maxMin))} دقیقه`], ["بیشترین دوی یک‌روز", `${s.maxKm.toFixed(1)} کیلومتر`], ["روزهای رسیدن به هدف", faN(s.goalDays)]].map(([l, v]) => <div key={l} className="rounded-xl p-2.5" style={{ background: "#0B0B0D" }}><div style={{ color: "#CFC9BF" }}>{l}</div><div className="font-black text-sm mt-0.5">{v}</div></div>)}
+        </div>
+      </div>
+      <div className="relative mt-4 mb-2 flex justify-between items-center"><span className="text-base font-black">دستاوردها</span><span className="text-xs" style={{ color: "#F5C84B" }}>{faN(unlocked)} از {faN(ACT_ACH.length)}</span></div>
+      <div className="relative grid grid-cols-3 gap-2">
+        {ACT_ACH.map(([id, icon, name, desc, target, val], i) => {
+          const ok = Boolean(st?.ach?.[id]), cur = Math.min(target, Math.floor(val(s)));
+          return (
+            <div key={id} data-testid={"ach-" + id} className="relative overflow-hidden rounded-2xl p-2.5 text-center" style={{ background: ok ? "linear-gradient(160deg,#3a1a0e,#1c1410)" : "#17161A", border: `1px solid ${ok ? "#F5C84B" : "#2c2a31"}`, animation: `acIn .4s ${0.05 * (i % 9)}s both` }}>
+              {ok && <span aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, width: 36, background: "linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent)", animation: `acShine 3.2s ${i * 0.2}s infinite` }} />}
+              <div style={{ fontSize: 30, filter: ok ? "none" : "grayscale(1)", opacity: ok ? 1 : 0.35 }}>{icon}</div>
+              <div className="text-[11px] font-black leading-5" style={{ color: ok ? "#F5C84B" : "#8A8790" }}>{name}</div>
+              <div className="text-[9px] leading-4" style={{ color: "#8A8790", minHeight: 26 }}>{desc}</div>
+              {!ok && <div className="mt-1" style={{ height: 4, borderRadius: 2, background: "#2c2a31" }}><div style={{ height: "100%", width: `${(cur / target) * 100}%`, background: "#4DA3FF", borderRadius: 2 }} /></div>}
+              {!ok && <div className="text-[9px] mt-0.5" style={{ color: "#8A8790" }}>{faN(cur)} / {faN(target)}</div>}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+const PRIVACY_ITEMS = [
+  { q: "چه اطلاعاتی از من ذخیره می‌شود؟", a: "شماره یا ایمیل ورود، اسم و عکس پروفایل (اختیاری)، پلن اشتراک و تاریخ انقضا، شناسه‌ی دستگاه برای کنترل ورود هم‌زمان، پیشرفت درس‌ها و تمرین‌ها، آمار و دستاوردها، سابقه‌ی دویدن (زمان، مسافت، کالری و مسیر)، و تنظیمات برنامه‌ات مثل سطح، هدف، سن، قد، وزن و محدودیت‌های جسمی که خودت وارد می‌کنی." },
+  { q: "این اطلاعات برای چه کاری استفاده می‌شود؟", a: "فقط برای ورود به حساب، ساخت و ادامه‌ی برنامه‌ی تمرینی، محاسبه‌ی کالری و آمار، فعال کردن اشتراک، پشتیبانی و بهتر کردن خود اپ. اطلاعاتت را برای تبلیغات به شخص ثالث نمی‌فروشیم." },
+  { q: "موقعیت مکانی (GPS) چطور استفاده می‌شود؟", a: "فقط وقتی بخش «دویدن» را باز می‌کنی تا نقطه‌ی تو روی نقشه دیده شود و وقتی دویدن را شروع می‌کنی تا مسافت و مسیر ثبت شود. در اندروید حین ثبت دویدن با صفحه‌ی خاموش هم ادامه دارد و یک اعلان نشان داده می‌شود. هر وقت خواستی، مجوز موقعیت را از تنظیمات گوشی ببند؛ فقط ثبت مسیر کار نمی‌کند و بقیه‌ی اپ عادی است." },
+  { q: "نقشه از کجا می‌آید؟", a: "تصویر نقشه از سرویس OpenStreetMap بارگذاری می‌شود. برای نمایش نقشه، منطقه‌ای که می‌بینی و آدرس اینترنتی گوشی به آن سرویس می‌رسد؛ مسیر دقیق دویدن تو برای آن‌ها فرستاده نمی‌شود." },
+  { q: "اطلاعات سلامت و بدنی من چه می‌شود؟", a: "سن، قد، وزن و محدودیت‌های جسمی فقط برای تنظیم برنامه و محاسبه‌ی تقریبی کالری و ضربان هدف استفاده می‌شوند. وارد کردنشان اجباری نیست. این اپ جایگزین پزشک نیست؛ اگر بیماری یا آسیب داری حتماً با پزشک مشورت کن." },
+  { q: "اطلاعاتم با چه کسانی به اشتراک گذاشته می‌شود؟", a: "فقط با سرویس‌های لازم برای کار اپ (سرور و میزبانی، درگاه پرداخت هنگام خرید اشتراک، نقشه). اطلاعات تو برای تبلیغات فروخته یا اجاره داده نمی‌شود. تنها در صورت الزام قانونی ممکن است به مراجع ذی‌صلاح اطلاع داده شود." },
+  { q: "اطلاعاتم چقدر امن است؟", a: "ارتباط اپ با سرور از مسیر امن (HTTPS) انجام می‌شود و دسترسی به داده‌ها محدود به ادمین‌های مجاز است. هیچ سیستمی صددرصد بی‌خطر نیست؛ رمز و کد ورودت را به کسی نده." },
+  { q: "چطور اطلاعاتم را ببینم یا پاک کنم؟", a: "آمار و دستاوردها و سابقه‌ی دویدنت داخل خود اپ دیده می‌شوند و با دکمه‌های پایین همین صفحه می‌توانی پاکشان کنی. برای حذف کامل حساب و همه‌ی اطلاعاتش از بخش «پشتیبانی» درخواست بده تا بررسی و انجام شود." },
+  { q: "نوجوانان و زیر ۱۸ سال", a: "اگر زیر ۱۸ سال داری، استفاده از اپ و اشتراک باید با اطلاع و رضایت والدین باشد. تمرین‌های سنگین و اسپارینگ را حتماً با مربی انجام بده." },
+  { q: "ایمنی تمرین و مسئولیت", a: "تمرین‌ها و برنامه‌ها عمومی‌اند و برای هر فرد مناسب نیستند. قبل از شروع، وضعیت جسمی‌ات را در نظر بگیر و در صورت درد تیز، سرگیجه یا درد قفسه‌ی سینه فوراً بایست. مسئولیت اجرای تمرین با خود کاربر است." },
+  { q: "تغییرات این متن", a: "اگر این متن تغییر کند، همین‌جا به‌روز می‌شود و تغییرات مهم را در اپ اعلام می‌کنیم. آخرین به‌روزرسانی: آذر ۱۴۰۵." },
+];
+function PrivacyScreen({ onBack, authToken }) {
+  const [msg, setMsg] = useState("");
+  const [ask, setAsk] = useState("");
+  const F = { fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" };
+  useBackStep(ask !== "", () => setAsk(""));
+  const wipe = async (what) => {
+    setAsk("");
+    try {
+      if (what === "runs") {
+        await AppStorage.set(runKey(ACT.id), "[]"); await AppStorage.set("run-active", "");
+        if (authToken && !DEMO_MODE) await apiFetch(`${API_BASE_URL}/runs`, { method: "DELETE", headers: { Authorization: `Bearer ${authToken}` } });
+        setMsg("سابقه‌ی دویدن پاک شد ✓");
+      } else {
+        ACT.state = { days: {}, ach: {} }; await AppStorage.set("activity_v1_" + ACT.id, JSON.stringify(ACT.state)); actNotify();
+        if (authToken && !DEMO_MODE) await apiFetch(`${API_BASE_URL}/activity`, { method: "DELETE", headers: { Authorization: `Bearer ${authToken}` } });
+        setMsg("آمار و دستاوردها پاک شد ✓");
+      }
+    } catch { setMsg("حذف کامل نشد؛ اینترنت را بررسی کن و دوباره بزن."); }
+  };
+  const btn = { ...F, background: "#2c2a31", borderRadius: 12, padding: "10px 12px", fontSize: 13, fontWeight: 800, border: "1px solid #3a3840" };
+  const manage = (
+    <div className="rounded-2xl p-4 mb-4" style={{ background: "linear-gradient(135deg,#17161A,#101012)", border: "1px solid #4DA3FF" }}>
+      <div style={F} className="text-sm font-black mb-1">🔒 مدیریت داده‌های من</div>
+      <div style={{ ...F, color: "#CFC9BF" }} className="text-xs leading-6 mb-3">اطلاعات تو مال خودته. این دکمه‌ها داده‌ها را هم از گوشی و هم از سرور پاک می‌کنند و بازگشت ندارند.</div>
+      {ask ? (
+        <div className="flex flex-col gap-2"><div style={F} className="text-sm font-bold">مطمئنی؟ این کار برگشت ندارد.</div>
+          <div className="flex gap-2"><button onClick={() => wipe(ask)} data-testid="priv-confirm" style={{ ...btn, background: "#D91E2B", flex: 1 }}>بله، پاک کن</button><button onClick={() => setAsk("")} style={{ ...btn, flex: 1 }}>انصراف</button></div></div>
+      ) : (
+        <div className="flex flex-col gap-2"><button onClick={() => setAsk("runs")} data-testid="priv-runs" style={btn}>🏃 حذف سابقه‌ی دویدن و مسیرها</button><button onClick={() => setAsk("act")} style={btn}>📊 حذف آمار و دستاوردها</button></div>
+      )}
+      {msg && <div style={{ ...F, color: "#39FF88" }} className="text-xs font-bold mt-2">{msg}</div>}
+    </div>
+  );
+  return <AccordionScreen title="حریم خصوصی و شرایط استفاده" items={PRIVACY_ITEMS} onBack={onBack} headerExtra={manage} />;
+}
+
 const TIPS_EXTRA = [
   "## شروع درست",
   "ترتیب رو رعایت کن: اول گارد، بعد ضربات، بعد جابجایی. جاش رو عوض کنی، بعداً کلی کار دوباره داری.",
@@ -8264,6 +8593,8 @@ const GUIDES = {
   profile: [{ t: "پروفایل", x: "اسم، عکس و یادآور روزانه رو این‌جا تنظیم کن. زمان تمرین و درس‌های انجام‌شده هم دیده می‌شن." }],
   reminder: [{ t: "یادآور روزانه", x: "ساعت تمرینت رو انتخاب کن تا هر روز یادآوری بشی؛ ثبات از هر چیزی مهم‌تره." }],
   subscription: [{ t: "اشتراک", x: "با اشتراک، تمرینات پیشرفته، دویدن، مسیر من و بقیه‌ی برنامه‌ها کامل باز می‌شن. پلن مناسبت رو انتخاب کن." }],
+  stats: [{ t: "آمار و دستاوردها", x: "ردیف روزانه، سطح، نمودار هفته و تقویم ۵ هفته‌ی اخیر. هر تمرین ثبت می‌شه و دستاورد باز می‌کنه؛ هدف روزانه رو هم همین‌جا تنظیم کن." }],
+  "info-privacy": [{ t: "حریم خصوصی", x: "ببین چه اطلاعاتی ذخیره می‌شه و چرا. دکمه‌های بالای صفحه سابقه‌ی دویدن و آمارت رو پاک می‌کنن." }],
   curriculum: [{ t: "فصل‌های آموزش", x: "درس‌ها به ترتیبن. هر درس رو ببین، تکرار کن و بعد برو سراغ بعدی؛ درس انجام‌شده علامت می‌خوره." }],
   lesson: [{ t: "ویدیوی درس", x: "ویدیو رو چند بار ببین و جلوی آینه تکرار کن. سرعت پخش و زیرنویس از دکمه‌های پایین ویدیو قابل تنظیمه." }],
   "support-list": [{ t: "پشتیبانی", x: "هر سوال یا مشکلی داشتی این‌جا بنویس تا تیم پشتیبانی جواب بده." }],
@@ -9793,7 +10124,8 @@ function ProgramPlayer({ title, steps, onExit, extra, exVideos, onComplete }) {
   const setM = (m) => { modeRef.current = m; setMode(m); };
   const completedRef = useRef(false);
   const gate = useTrainGate();
-  useEffect(() => { if (mode === "done" && !completedRef.current) { completedRef.current = true; onComplete && onComplete(); } }, [mode]);
+  const t0Ref = useRef(Date.now());
+  useEffect(() => { if (mode === "done" && !completedRef.current) { completedRef.current = true; logActivity("workout", { min: Math.min(120, (Date.now() - t0Ref.current) / 60000) }); onComplete && onComplete(); } }, [mode]);
 
   const enter = (i) => {
     idxRef.current = i;
@@ -9939,6 +10271,7 @@ function AmrapPlayer({ program, onExit, exVideos }) {
 
 // برنامه‌ی ست و تکرار: چک‌لیست + تایمر استراحت
 function ListWorkout({ program, onExit, exVideos, onComplete }) {
+  const t0Ref = useRef(Date.now());
   const [done, setDone] = useState({});
   const completedRef = useRef(false);
   const [restLeft, setRestLeft] = useState(0);
@@ -9957,7 +10290,7 @@ function ListWorkout({ program, onExit, exVideos, onComplete }) {
   useEffect(() => () => { try { audioRef.current && audioRef.current.close(); } catch {} }, []);
   const startRest = () => { try { (audioRef.current || (audioRef.current = makeTimerAudio())).unlock(); } catch {} setRestLeft(restSec); };
   const count = Object.values(done).filter(Boolean).length;
-  useEffect(() => { if (count >= program.items.length && count > 0 && !completedRef.current) { completedRef.current = true; onComplete && onComplete(); } }, [count]);
+  useEffect(() => { if (count >= program.items.length && count > 0 && !completedRef.current) { completedRef.current = true; logActivity("workout", { min: Math.min(120, (Date.now() - t0Ref.current) / 60000) }); onComplete && onComplete(); } }, [count]);
   return (
     <div className="flex-1 overflow-y-auto px-5 pt-3 pb-6" dir={APP_DIR}>
       <button onClick={onExit} style={{ color: "#0B0B0D", fontFamily: "Vazirmatn, sans-serif", background: "#DAD6CE" }} className="text-sm rounded-lg px-3 py-1.5 font-bold inline-block mb-3">{"› بازگشت"}</button>
@@ -11986,12 +12319,14 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
     { color: "#4DA3FF", key: "info-faq", label: tr("سوالات متداول"), icon: MenuQuestionIcon },
     { color: "#D91E2B", key: "info-gear", label: tr("وسایل بوکس"), icon: MenuGloveIcon },
     { color: "#8FA3B8", key: "info-rules", label: tr("قوانین و مقررات"), icon: MenuRulesIcon },
+    { color: "#39FF88", key: "stats", label: tr("آمار و دستاوردها"), icon: MenuTipIcon },
     { color: "#F5C84B", key: "guide", label: tr("راهنمای اپ"), icon: MenuTipIcon },
     { color: "#D91E2B", key: "invite", label: tr("دعوت از دوستان"), icon: MenuInviteIcon },
     { color: "#4DA3FF", key: "language", label: tr("تغییر زبان") + " / Language", icon: MenuGlobeIcon },
     // پشتیبانی برای همه‌ی کاربران بازه (فقط متنی)؛ مهمان قبل از ارسال پیام باید وارد حساب بشه
     { color: "#4DA3FF", key: "support", label: tr("پشتیبانی"), icon: MenuSupportIcon },
     { color: "#4DA3FF", key: "info-about", label: tr("درباره آکادمی Naseri"), icon: MenuAboutIcon },
+    { color: "#4DA3FF", key: "info-privacy", label: tr("حریم خصوصی"), icon: MenuAboutIcon },
     ...(isAdmin ? [{ color: "#4DA3FF", key: "admin-users", label: tr("لیست کاربران"), icon: MenuUsersIcon }] : []),
     ...(isAdmin ? [{ color: "#4DA3FF", key: "admin-announce", label: tr("ارسال اعلان به کاربران"), icon: MenuUpdateIcon }] : []),
     ...(isAdmin ? [{ color: "#4DA3FF", key: "admin-update", label: tr("بروزرسانی اپ"), icon: MenuUpdateIcon }] : []),
@@ -12184,6 +12519,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
             const titles = (k) => chapterTitles?.[k] || DEFAULT_CHAPTER_TITLES[k];
             return (
               <>
+                <StreakPill onOpen={() => onNavigate("stats")} />
                 <HmBanners isAdmin={isAdmin} authToken={authToken} />
                 <HmHero lesson={nextLesson} chapterTitle={nextLesson ? titles(nextLesson.curriculumKey) : ""} percent={pct} onContinue={onContinue} />
 
@@ -15287,6 +15623,7 @@ function getHardwareBackDestination(step, activeLesson, isAdmin, activeSupportId
     case "curriculum-partner":
     case "curriculum-focus":
     case "profile":
+    case "stats":
     case "subscription":
       return { type: "step", step: "home" };
     case "lesson":
@@ -15300,6 +15637,7 @@ function getHardwareBackDestination(step, activeLesson, isAdmin, activeSupportId
     case "info-gear":
     case "info-tips":
     case "info-about":
+    case "info-privacy":
     case "info-faq":
     case "info-coach":
     case "info-rules":
@@ -15328,6 +15666,10 @@ function App() {
   const [activeLesson, setActiveLesson] = useState(null); // { curriculumKey, item }
   const [authToken, setAuthToken] = useState(null);
   const [authUser, setAuthUser] = useState(null);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  useBackStep(privacyOpen, () => setPrivacyOpen(false));
+  useEffect(() => { window.__openPrivacy = () => setPrivacyOpen(true); return () => { window.__openPrivacy = null; }; }, []);
+  useEffect(() => { setActivityAccount(authUser?.identifier || "guest", authToken); }, [authUser?.identifier, authToken]);
   const [bootGate, setBootGate] = useState("checking"); // checking | offline | ok
   const [gateChecking, setGateChecking] = useState(false);
   const runBootCheck = async (reloadOnOk) => {
@@ -16361,6 +16703,7 @@ function App() {
     if (!canCompleteLesson(completedLessons, videos, activeLesson.curriculumKey, activeLesson.item.n)) return;
     const updated = { ...completedLessons, [lessonKey]: true };
     setCompletedLessons(updated);
+    logActivity("lesson", { min: 5 });
     await saveAccountData("completed-lessons", JSON.stringify(updated));
     queueSync({ completed: { [lessonKey]: true } });
   };
@@ -16492,6 +16835,8 @@ function App() {
         `}</style>
         <IosInstallHint />
         <GuideLayer step={step} menuOpen={menuOpen} name={profileName} />
+        <AchievementToast />
+        {privacyOpen && <div className="fixed inset-0 flex flex-col" style={{ zIndex: 6500, background: "#0B0B0D" }}><PrivacyScreen authToken={authToken} onBack={() => setPrivacyOpen(false)} /></div>}
         <PhoneMock bgImage={getScreenBackground(step)} fullBg={usesHomeBg(step)} pencil={!(usesHomeBg(step) || step === "subscription" || step === "profile" || step === "lesson" || (typeof step === "string" && step.startsWith("curriculum-")))}>
           <TopNotch />
           <NetworkBanner />
@@ -16628,6 +16973,8 @@ function App() {
               }}
             />
           )}
+          {step === "stats" && <StatsScreen onBack={() => setStep("home")} />}
+          {step === "info-privacy" && <PrivacyScreen authToken={authToken} onBack={() => { setStep("home"); setMenuOpen(true); }} />}
           {step === "info-about" && (
             <EditableContent
               kind="paragraph"
