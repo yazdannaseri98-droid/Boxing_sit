@@ -218,7 +218,7 @@ const ARENA_BG_5 = "assets/arena-bg-5.jpg";
 // بر اساس اسم صفحه، یکی از عکس‌های رینگ رو برای پس‌زمینه انتخاب می‌کنه - برای تنوع بین بخش‌های مختلف اپ
 const HOME_BG_SRC = "assets/home-bg.jpg"; // پس‌زمینه‌ی قرمز-مشکی صفحه‌ی هوم
 // صفحه‌هایی که توی هوم دکمه‌ی میانبر دارن، همون پس‌زمینه‌ی هوم رو دارن
-const HOME_SHORTCUT_STEPS = ["drills", "programs", "journey", "timer", "boxsci"];
+const HOME_SHORTCUT_STEPS = ["drills", "programs", "journey", "timer", "boxsci", "shops"];
 const usesHomeBg = (step) => step === "home" || HOME_SHORTCUT_STEPS.includes(step);
 function getScreenBackground(step) {
   if (step === "splash" || step === "signup" || step === "otp") return ARENA_BG_1;
@@ -5343,6 +5343,7 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
   const R = useRef({ ctx: null, buf: null, lead: 0, timer: null, srcs: [] });
   const F = { fontFamily: "Vazirmatn, sans-serif" };
   const lv = RH_LEVELS[cfg.lv], gap = cfg.gaps[cfg.lv], rest = cfg.rests[cfg.lv];
+  const gp = cfg.groupPause || 1.2; // فاصله‌ی بین آخرین کفِ یک دسته تا اولین کفِ دسته‌ی بعد
   const locked = !isAdmin && !isPaid;
 
   const stop = () => {
@@ -5411,7 +5412,7 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
           r.srcs = [];
           let t = now + 0.15;
           times = [];
-          combo.forEach((k) => { for (let i = 0; i < k; i++) { times.push(t); playAt(t); t += gap; } t += 0.6; });
+          combo.forEach((k) => { for (let i = 0; i < k; i++) { times.push(t); playAt(t); t += gap; } t += Math.max(0, gp - gap); });
           phase = "play";
           until = times[times.length - 1] + 0.4;
         } else { phase = "rest"; until = now + rest; ticked = Math.ceil(rest); drBell(r.ctx); }
@@ -5586,6 +5587,7 @@ function RhythmScreen({ onBack, isAdmin, authToken, isPaid, onSubscribe }) {
       <div className="flex flex-col gap-2 mb-4">
         <TimerStepper label={tr("مدت تمرین")} value={cfg.min} min={1} max={5} step={1} format={(v) => tr("{n} دقیقه", { n: v })} onChange={(v) => update({ min: v })} />
         <TimerStepper label={tr("فاصله‌ی بین کف‌ها")} value={Math.round(gap * 100)} min={25} max={90} step={5} format={(v) => tr("{n} ثانیه", { n: (v / 100).toFixed(2) })} onChange={(v) => setAt("gaps", v / 100)} />
+        <TimerStepper label={tr("مکث بین دسته‌های کف")} value={Math.round(gp * 10)} min={4} max={40} step={1} format={(v) => tr("{n} ثانیه", { n: (v / 10).toFixed(1) })} onChange={(v) => update({ groupPause: v / 10 })} />
         <TimerStepper label={tr("مکث بعد از هر ترکیب")} value={rest} min={5} max={10} step={1} format={(v) => tr("{n} ثانیه", { n: v })} onChange={(v) => setAt("rests", v)} />
       </div>
       <button onClick={start} className="w-full py-4 text-lg" style={{ ...F, background: "#D91E2B", color: "#fff", borderRadius: 16, fontWeight: 900 }}>{locked ? "🔒 " + tr("خرید اشتراک") : "▶ " + tr("شروع تمرین")}</button>
@@ -7845,6 +7847,203 @@ function PrivacyScreen({ onBack, authToken }) {
   return <AccordionScreen title="حریم خصوصی و شرایط استفاده" items={PRIVACY_ITEMS} onBack={onBack} headerExtra={manage} />;
 }
 
+// ---------- فروشگاه‌های معتبر ورزشی ----------
+function MenuShopIcon({ className, style }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} style={style}>
+      <path d="M3 9l1.5-5h15L21 9" /><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0" /><path d="M5 12v8h14v-8" /><path d="M10 20v-5h4v5" />
+    </svg>
+  );
+}
+async function shopsApi(token, method, path, body) {
+  if (DEMO_MODE || !token) return null;
+  try {
+    const isForm = typeof FormData !== "undefined" && body instanceof FormData;
+    const res = await apiFetch(`${API_BASE_URL}/shops${path}`, { method, headers: { Authorization: `Bearer ${token}`, ...(body && !isForm ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: isForm ? body : JSON.stringify(body) } : {}) });
+    const data = await res.json().catch(() => ({}));
+    return res.ok && data.ok ? data : { ok: false, error: data.error || "خطا در ارتباط با سرور" };
+  } catch { return { ok: false, error: "اینترنت را بررسی کن" }; }
+}
+function shrinkImage(file, max) {
+  return new Promise((resolve) => {
+    try {
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob((b) => resolve(b || file), "image/jpeg", 0.86);
+      };
+      img.onerror = () => resolve(file);
+      img.src = URL.createObjectURL(file);
+    } catch { resolve(file); }
+  });
+}
+const SHOP_CSS = "@keyframes shIn{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}@keyframes shSpin{to{transform:rotate(360deg)}}@keyframes shShine{0%{transform:translateX(-130%) skewX(-20deg)}100%{transform:translateX(260%) skewX(-20deg)}}@keyframes shFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}@keyframes shZoom{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}";
+function ShopsScreen({ onBack, isAdmin, authToken, onSupport, onEnabledChange }) {
+  const [shops, setShops] = useState(null);
+  const [enabled, setEnabled] = useState(false);
+  const [selId, setSelId] = useState(null);
+  const [edit, setEdit] = useState(false);
+  const [draft, setDraft] = useState({});
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
+  const [light, setLight] = useState(-1);
+  const [delAsk, setDelAsk] = useState(false);
+  const [newName, setNewName] = useState("");
+  const fileRef = useRef(null), kindRef = useRef("");
+  const sel = shops && shops.find((s) => s.id === selId);
+  useBackStep(light >= 0, () => setLight(-1));
+  useBackStep(edit, () => setEdit(false));
+  useBackStep(Boolean(sel), () => { setSelId(null); setEdit(false); });
+  useEffect(() => { shopsApi(authToken, "GET", "").then((r) => { if (r?.ok) { setShops(r.shops); setEnabled(r.enabled); } else setShops([]); }); }, []);
+  const F = { fontFamily: "Vazirmatn, sans-serif" };
+  const abs = (u) => (u ? toAbsoluteVideoUrl(u) : "");
+  const apply = (r, okMsg) => { if (r?.ok) { if (r.shops) setShops(r.shops); if (okMsg) setMsg(okMsg); } else setMsg(r?.error || "خطا"); setBusy(""); };
+  const toggleEnabled = async () => { setBusy("on"); const r = await shopsApi(authToken, "PUT", "/settings", { enabled: !enabled }); if (r?.ok) { setEnabled(r.enabled); onEnabledChange && onEnabledChange(r.enabled); } setBusy(""); };
+  const addShop = async () => { if (!newName.trim()) return; setBusy("add"); const r = await shopsApi(authToken, "POST", "", { name: newName.trim() }); apply(r); if (r?.ok) { setNewName(""); setSelId(r.shop.id); setDraft(r.shop); setEdit(true); } };
+  const save = async () => { setBusy("save"); const r = await shopsApi(authToken, "PUT", "/" + sel.id, { name: draft.name, desc: draft.desc, linkLabel: draft.linkLabel, linkUrl: draft.linkUrl, active: draft.active }); apply(r, "ذخیره شد ✓"); if (r?.ok) setDraft(r.shop); };
+  const pick = (kind) => { kindRef.current = kind; fileRef.current && fileRef.current.click(); };
+  const onFiles = async (e) => {
+    const files = Array.from(e.target.files || []); e.target.value = "";
+    const kind = kindRef.current; let r = null;
+    setBusy("img");
+    for (const f of files.slice(0, kind === "photo" ? 10 - (sel.photos || []).length : 1)) {
+      const fd = new FormData(); fd.append("image", await shrinkImage(f, kind === "photo" ? 1400 : 900), "shop.jpg");
+      r = await shopsApi(authToken, "POST", `/${sel.id}/image?kind=${kind}`, fd);
+      if (!r?.ok) break; setShops(r.shops);
+    }
+    apply(r, r?.ok ? "عکس ذخیره شد ✓" : "");
+  };
+  const delImg = async (kind, pid) => { setBusy("img"); apply(await shopsApi(authToken, "DELETE", `/${sel.id}/image?kind=${kind}${pid ? "&pid=" + pid : ""}`), ""); };
+  const move = async (id, dir) => apply(await shopsApi(authToken, "PUT", `/${id}/move`, { dir }), "");
+  const del = async () => { setBusy("del"); const r = await shopsApi(authToken, "DELETE", "/" + sel.id); apply(r); if (r?.ok) { setSelId(null); setEdit(false); setDelAsk(false); } };
+  const openLink = (u) => { try { window.open(u, "_blank", "noopener,noreferrer"); } catch {} };
+  const hidden = <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={onFiles} />;
+  const inp = { ...F, width: "100%", borderRadius: 12, border: "1px solid #D5D3CE", padding: "10px 12px", fontSize: 14, background: "#fff", color: "#0B0B0D", outline: "none" };
+  const ab = { ...F, borderRadius: 10, padding: "8px 12px", fontSize: 12, fontWeight: 800, background: "#0B0B0D", color: "#fff" };
+
+  // ---------- صفحه‌ی یک فروشگاه ----------
+  if (sel) {
+    const photos = sel.photos || [];
+    const icon = /اینستا|insta/i.test(sel.linkLabel + sel.linkUrl) ? "📸" : "🌐";
+    return (
+      <div className="flex-1 relative overflow-hidden" dir={APP_DIR} style={{ ...F, background: "#fff url(assets/shop-bg.webp) center/cover", color: "#0B0B0D" }}>
+        <style>{SHOP_CSS}</style>
+        {hidden}
+        <div className="absolute inset-0 overflow-y-auto pb-10">
+          <div className="relative" style={{ height: 190, overflow: "hidden", background: "linear-gradient(135deg,#D91E2B,#3a0d12)" }}>
+            {sel.cover && <img src={abs(sel.cover)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", filter: "blur(14px) brightness(.8)", transform: "scale(1.2)" }} />}
+            <div className="absolute inset-0" style={{ background: "linear-gradient(180deg,rgba(255,255,255,0) 40%,#fff 100%)" }} />
+            <button onClick={() => { setSelId(null); setEdit(false); }} className="absolute rounded-lg px-3 py-1.5 text-sm font-bold" style={{ top: 12, right: 14, background: "#DAD6CE", color: "#0B0B0D" }}>{tr("› بازگشت")}</button>
+            {isAdmin && <button onClick={() => { setDraft(sel); setEdit(!edit); setMsg(""); }} className="absolute" style={{ ...ab, top: 12, left: 14 }}>{edit ? "× بستن ویرایش" : "✎ ویرایش"}</button>}
+          </div>
+          <div className="relative flex flex-col items-center" style={{ marginTop: -78, animation: "shIn .6s both" }}>
+            <div className="relative" style={{ width: 138, height: 138 }}>
+              <div aria-hidden="true" style={{ position: "absolute", inset: 0, borderRadius: "50%", background: "conic-gradient(#D91E2B,#F5C84B,#4DA3FF,#D91E2B)", animation: "shSpin 6s linear infinite" }} />
+              <div className="absolute flex items-center justify-center overflow-hidden" style={{ inset: 5, borderRadius: "50%", background: "#fff", border: "4px solid #fff" }}>
+                {sel.logo ? <img src={abs(sel.logo)} alt={sel.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span style={{ fontSize: 46 }}>🏪</span>}
+              </div>
+              {isAdmin && edit && <button onClick={() => pick("logo")} className="absolute" style={{ ...ab, bottom: -6, left: "50%", transform: "translateX(-50%)", whiteSpace: "nowrap" }}>{busy === "img" ? "…" : "📷 لوگو"}</button>}
+            </div>
+            <h1 className="text-xl font-black mt-3 text-center px-6">{sel.name}</h1>
+            <div className="flex items-center gap-1.5 mt-1 rounded-full px-3 py-1 text-[11px] font-black" style={{ background: "#E8F7EE", color: "#12914A", border: "1px solid #BDE8CC" }}>✓ فروشگاه معتبر همکار آکادمی ناصری{!sel.active && " • غیرفعال"}</div>
+          </div>
+          <div className="px-5 mt-5 flex flex-col gap-4">
+            {sel.desc && <div className="rounded-2xl p-4 text-sm leading-8" style={{ background: "rgba(255,255,255,.92)", border: "1px solid #E3E1DC", whiteSpace: "pre-wrap", animation: "shIn .6s .1s both" }}>{sel.desc}</div>}
+            {photos.length > 0 && (
+              <div style={{ animation: "shIn .6s .2s both" }}>
+                <div className="text-sm font-black mb-2">تصاویر فروشگاه</div>
+                <div className="flex gap-3 overflow-x-auto pb-2" style={{ scrollSnapType: "x mandatory" }}>
+                  {photos.map((p, i) => (
+                    <div key={p.id} className="relative shrink-0" style={{ scrollSnapAlign: "start" }}>
+                      <button onClick={() => setLight(i)} className="block overflow-hidden" style={{ width: 210, height: 210, borderRadius: 20, border: "1px solid #E3E1DC", background: "#EEE" }}><img src={abs(p.url)} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} /></button>
+                      {isAdmin && edit && <button onClick={() => delImg("photo", p.id)} className="absolute rounded-full" style={{ top: 8, left: 8, width: 30, height: 30, background: "#D91E2B", color: "#fff", fontWeight: 900 }}>×</button>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {sel.linkUrl ? (
+              <button onClick={() => openLink(sel.linkUrl)} data-testid="shop-link" className="relative overflow-hidden rounded-2xl py-4 text-base font-black flex items-center justify-center gap-2" style={{ background: "linear-gradient(90deg,#D91E2B,#FF4A57)", color: "#fff", animation: "shIn .6s .3s both" }}>
+                <span style={{ fontSize: 20 }}>{icon}</span>{sel.linkLabel ? `رفتن به ${sel.linkLabel}` : "مشاهده‌ی فروشگاه"} <span>‹</span>
+                <span aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, width: 60, background: "linear-gradient(90deg,transparent,rgba(255,255,255,.4),transparent)", animation: "shShine 2.6s infinite" }} />
+              </button>
+            ) : null}
+            <div className="text-[11px] leading-6 text-center" style={{ color: "#6B6872" }}>اطلاعات این صفحه را خود فروشگاه ارائه کرده است؛ پیش از خرید، کیفیت و اصالت کالا را هم بررسی کن.</div>
+            {isAdmin && edit && (
+              <div className="rounded-2xl p-4 flex flex-col gap-2.5" style={{ background: "#fff", border: "2px solid #0B0B0D" }}>
+                <div className="text-sm font-black">ویرایش فروشگاه (فقط ادمین)</div>
+                <input style={inp} placeholder="اسم فروشگاه" value={draft.name || ""} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+                <textarea style={{ ...inp, minHeight: 130 }} placeholder="مشخصات فروشگاه: آدرس، شماره، تجهیزات، ضمانت..." value={draft.desc || ""} onChange={(e) => setDraft({ ...draft, desc: e.target.value })} />
+                <input style={inp} placeholder="نوشته‌ی دکمه (مثلاً اینستاگرام فروشگاه)" value={draft.linkLabel || ""} onChange={(e) => setDraft({ ...draft, linkLabel: e.target.value })} />
+                <input style={{ ...inp, direction: "ltr", textAlign: "left" }} placeholder="لینک اینستاگرام یا سایت (یا @آیدی)" value={draft.linkUrl || ""} onChange={(e) => setDraft({ ...draft, linkUrl: e.target.value })} />
+                <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={draft.active !== false} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> فعال (نمایش برای کاربران)</label>
+                <div className="flex gap-2 flex-wrap"><button onClick={save} data-testid="shop-save" style={{ ...ab, background: "#12914A" }}>{busy === "save" ? "…" : "ذخیره"}</button><button onClick={() => pick("cover")} style={ab}>🖼 عکس مربع لیست</button><button onClick={() => pick("photo")} disabled={photos.length >= 10} style={{ ...ab, opacity: photos.length >= 10 ? 0.4 : 1 }}>＋ عکس فروشگاه ({photos.length}/10)</button></div>
+                {sel.cover && <div className="flex items-center gap-2 text-xs"><img src={abs(sel.cover)} alt="" style={{ width: 54, height: 54, borderRadius: 10, objectFit: "cover" }} /><button onClick={() => delImg("cover")} style={{ ...ab, background: "#D91E2B" }}>حذف عکس لیست</button>{sel.logo && <button onClick={() => delImg("logo")} style={{ ...ab, background: "#D91E2B" }}>حذف لوگو</button>}</div>}
+                {delAsk ? <div className="flex gap-2 items-center"><span className="text-xs font-bold">حذف همیشگی؟</span><button onClick={del} data-testid="shop-del-ok" style={{ ...ab, background: "#D91E2B" }}>بله</button><button onClick={() => setDelAsk(false)} style={ab}>نه</button></div> : <button onClick={() => setDelAsk(true)} style={{ ...ab, background: "#fff", color: "#D91E2B", border: "1px solid #D91E2B" }}>🗑 حذف فروشگاه</button>}
+                {msg && <div className="text-xs font-bold" style={{ color: msg.includes("✓") ? "#12914A" : "#D91E2B" }}>{msg}</div>}
+              </div>
+            )}
+          </div>
+        </div>
+        {light >= 0 && photos[light] && (
+          <div className="absolute inset-0 flex items-center justify-center" style={{ zIndex: 50, background: "rgba(0,0,0,.92)", animation: "shZoom .25s both" }} onClick={() => setLight(-1)}>
+            <img src={abs(photos[light].url)} alt="" style={{ maxWidth: "94%", maxHeight: "82%", borderRadius: 14, animation: "shZoom .3s both" }} />
+            <button onClick={(e) => { e.stopPropagation(); setLight((light + 1) % photos.length); }} className="absolute rounded-full" style={{ left: 10, top: "50%", width: 42, height: 42, background: "rgba(255,255,255,.2)", color: "#fff", fontSize: 22 }}>‹</button>
+            <button onClick={(e) => { e.stopPropagation(); setLight((light - 1 + photos.length) % photos.length); }} className="absolute rounded-full" style={{ right: 10, top: "50%", width: 42, height: 42, background: "rgba(255,255,255,.2)", color: "#fff", fontSize: 22 }}>›</button>
+            <div className="absolute text-xs font-bold" style={{ bottom: 22, color: "#fff" }} dir="ltr">{light + 1} / {photos.length}</div>
+          </div>
+        )}
+      </div>
+    );
+  }
+  // ---------- لیست فروشگاه‌ها ----------
+  return (
+    <div className="flex-1 overflow-y-auto px-5 pt-3 pb-10" dir={APP_DIR} style={{ ...F, color: "#F3EEE6" }}>
+      <style>{SHOP_CSS}</style>
+      <div className="flex items-center justify-between mb-3">
+        <button onClick={onBack} className="text-sm rounded-lg px-3 py-1.5 font-bold" style={{ color: "#0B0B0D", background: "#DAD6CE" }}>{tr("› بازگشت")}</button>
+      </div>
+      <div className="relative rounded-3xl p-4 mb-4 overflow-hidden" style={{ background: "linear-gradient(135deg,rgba(58,13,18,.92),rgba(23,22,26,.92))", border: "1px solid #D91E2B", animation: "shIn .5s both" }}>
+        <span aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, width: 70, background: "linear-gradient(90deg,transparent,rgba(255,255,255,.14),transparent)", animation: "shShine 4s infinite" }} />
+        <div className="flex items-center gap-3 relative"><span style={{ fontSize: 34, animation: "shFloat 3s ease-in-out infinite" }}>🏪</span><div><h1 className="text-lg font-black">فروشگاه‌های معتبر ورزشی</h1><div className="text-xs leading-6" style={{ color: "#CFC9BF" }}>فروشگاه‌های همکار آکادمی ناصری؛ تجهیزات اصل برای تمرین و مسابقه</div></div></div>
+      </div>
+      {isAdmin && (
+        <div className="rounded-2xl p-3 mb-4 flex flex-col gap-2.5" style={{ background: "rgba(23,22,26,.92)", border: "1px dashed #F3EEE6" }}>
+          <div className="flex items-center justify-between"><span className="text-sm font-black">نمایش این بخش در منوی کاربران</span><button onClick={toggleEnabled} role="switch" aria-checked={enabled} data-testid="shops-toggle" style={{ width: 52, height: 30, borderRadius: 15, background: enabled ? "#12914A" : "#55535a", position: "relative", transition: "background .2s" }}><span style={{ position: "absolute", top: 3, left: enabled ? 25 : 3, width: 24, height: 24, borderRadius: 12, background: "#fff", transition: "left .2s" }} /></button></div>
+          <div className="flex gap-2"><input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="اسم فروشگاه جدید" className="flex-1 rounded-xl px-3 py-2 text-sm" style={{ ...F, background: "#0B0B0D", color: "#F3EEE6", border: "1px solid #3a3840", outline: "none" }} /><button onClick={addShop} data-testid="shop-add" className="rounded-xl px-4 text-sm font-black" style={{ background: "#D91E2B", color: "#fff" }}>{busy === "add" ? "…" : "＋ افزودن"}</button></div>
+          {msg && <div className="text-xs font-bold" style={{ color: "#F5C84B" }}>{msg}</div>}
+        </div>
+      )}
+      {shops === null && <div className="text-center py-10 text-sm" style={{ color: "#CFC9BF" }}>در حال بارگذاری…</div>}
+      {shops && shops.length === 0 && <div className="rounded-2xl p-6 text-center text-sm leading-7" style={{ background: "rgba(23,22,26,.9)", border: "1px solid #3a3840" }}>🏪<br />به‌زودی فروشگاه‌های معتبر همکار این‌جا معرفی می‌شن.</div>}
+      <div className="grid grid-cols-2 gap-3">
+        {(shops || []).map((s, i) => (
+          <div key={s.id} className="relative" style={{ animation: `shIn .55s ${0.07 * i}s both` }}>
+            <button onClick={() => { setSelId(s.id); setDraft(s); setMsg(""); }} data-testid={"shop-" + i} className="block w-full text-start active:scale-[0.97] transition-transform">
+              <div className="relative overflow-hidden" style={{ aspectRatio: "1 / 1", borderRadius: 22, background: "#1d1b20", border: "1.5px solid rgba(243,238,230,.55)", opacity: s.active ? 1 : 0.55 }}>
+                {s.cover ? <img src={abs(s.cover)} alt={s.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <div className="flex items-center justify-center h-full" style={{ fontSize: 46 }}>🏪</div>}
+                <div className="absolute inset-x-0 bottom-0 px-3 pt-8 pb-2.5" style={{ background: "linear-gradient(180deg,transparent,rgba(0,0,0,.88))" }}><div className="text-sm font-black leading-6">{s.name}</div></div>
+                <span className="absolute rounded-full px-2 py-0.5 text-[10px] font-black" style={{ top: 8, right: 8, background: "#12914A", color: "#fff" }}>✓ معتبر</span>
+                {!s.active && <span className="absolute rounded-full px-2 py-0.5 text-[10px] font-black" style={{ top: 8, left: 8, background: "#F5C84B", color: "#0B0B0D" }}>غیرفعال</span>}
+              </div>
+            </button>
+            {isAdmin && <div className="absolute flex gap-1" style={{ bottom: 40, left: 6 }}><button onClick={() => move(s.id, -1)} style={{ ...ab, padding: "3px 8px" }}>▲</button><button onClick={() => move(s.id, 1)} style={{ ...ab, padding: "3px 8px" }}>▼</button></div>}
+          </div>
+        ))}
+      </div>
+      <div className="rounded-3xl p-4 mt-5 text-center" style={{ background: "rgba(23,22,26,.92)", border: "1px solid #3a3840", animation: "shIn .6s .3s both" }}>
+        <div className="text-sm font-black mb-1">صاحب فروشگاه ورزشی هستی؟</div>
+        <div className="text-xs leading-6 mb-3" style={{ color: "#CFC9BF" }}>فروشگاهت رو به هزاران ورزشکار این اپ معرفی کن؛ ما هم فروشگاه تو رو تبلیغ می‌کنیم و تو هم اپ ما رو.</div>
+        <button onClick={onSupport} className="rounded-xl px-5 py-2.5 text-sm font-black" style={{ background: "#D91E2B", color: "#fff" }}>درخواست همکاری</button>
+      </div>
+      {hidden}
+    </div>
+  );
+}
+
 const TIPS_EXTRA = [
   "## شروع درست",
   "ترتیب رو رعایت کن: اول گارد، بعد ضربات، بعد جابجایی. جاش رو عوض کنی، بعداً کلی کار دوباره داری.",
@@ -8593,6 +8792,7 @@ const GUIDES = {
   profile: [{ t: "پروفایل", x: "اسم، عکس و یادآور روزانه رو این‌جا تنظیم کن. زمان تمرین و درس‌های انجام‌شده هم دیده می‌شن." }],
   reminder: [{ t: "یادآور روزانه", x: "ساعت تمرینت رو انتخاب کن تا هر روز یادآوری بشی؛ ثبات از هر چیزی مهم‌تره." }],
   subscription: [{ t: "اشتراک", x: "با اشتراک، تمرینات پیشرفته، دویدن، مسیر من و بقیه‌ی برنامه‌ها کامل باز می‌شن. پلن مناسبت رو انتخاب کن." }],
+  shops: [{ t: "فروشگاه‌های معتبر", x: "فروشگاه‌های همکار آکادمی ناصری. روی هر فروشگاه بزن تا عکس‌ها و مشخصاتش رو ببینی و از دکمه‌ی پایین صفحه به اینستاگرام یا سایتش بری." }],
   stats: [{ t: "آمار و دستاوردها", x: "ردیف روزانه، سطح، نمودار هفته و تقویم ۵ هفته‌ی اخیر. هر تمرین ثبت می‌شه و دستاورد باز می‌کنه؛ هدف روزانه رو هم همین‌جا تنظیم کن." }],
   "info-privacy": [{ t: "حریم خصوصی", x: "ببین چه اطلاعاتی ذخیره می‌شه و چرا. دکمه‌های بالای صفحه سابقه‌ی دویدن و آمارت رو پاک می‌کنن." }],
   curriculum: [{ t: "فصل‌های آموزش", x: "درس‌ها به ترتیبن. هر درس رو ببین، تکرار کن و بعد برو سراغ بعدی؛ درس انجام‌شده علامت می‌خوره." }],
@@ -12293,7 +12493,7 @@ function HmShortcuts({ items }) {
   );
 }
 
-function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenuOpen, onLogout, isAdmin, accountName, accountContact, onOpenAccount, memberCount, realMemberCount, adminStats, onSetMemberCount, chapterVisibility, onToggleChapterVisibility, onOpenSupport, chapterTitles, supportStatus, onInviteFriends, isGuest, onGuestLogin, completed, nextLesson, onContinue, onOpenProgramCat, plan, authToken }) {
+function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenuOpen, onLogout, isAdmin, accountName, accountContact, onOpenAccount, memberCount, realMemberCount, adminStats, onSetMemberCount, chapterVisibility, onToggleChapterVisibility, onOpenSupport, chapterTitles, supportStatus, onInviteFriends, isGuest, onGuestLogin, completed, nextLesson, onContinue, onOpenProgramCat, plan, authToken, shopsOn }) {
   const [editingCount, setEditingCount] = useState(false);
   const [countDraft, setCountDraft] = useState(String(memberCount));
   const [inviteOpen, setInviteOpen] = useState(false); // انتخاب نوع لینک دعوت
@@ -12311,6 +12511,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
     { color: "#4DA3FF", key: "journey", label: tr("مسیر پیشرفت من"), icon: MenuJourneyIcon },
     { color: "#4DA3FF", key: "programs", label: tr("برنامه‌های تخصصی"), icon: MenuPlanIcon },
     { color: "#F3EEE6", key: "boxsci", label: tr("علوم ضروری بوکس"), icon: MenuBookIcon },
+    { color: "#F5C84B", key: "shops", label: tr("فروشگاه‌های معتبر ورزشی"), icon: MenuShopIcon },
     { color: "#4DA3FF", key: "info-coach", label: tr("کمک مربی"), icon: MenuCoachIcon },
     { color: "#F3EEE6", key: "info-tips", label: tr("نکات کلیدی"), icon: MenuTipIcon },
     { color: "#D91E2B", key: "timer", label: tr("تایمر تمرین"), icon: MenuTimerIcon },
@@ -12682,7 +12883,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
             <div className="mb-4">{membersBox}</div>
 
             <div className="flex flex-col gap-2">
-              {menuItems.map((item) => {
+              {menuItems.filter((it) => it.key !== "shops" || shopsOn || isAdmin).map((item) => {
                 const Icon = item.icon;
                 const dotColor =
                   item.key === "support" && supportStatus === "pending"
@@ -15638,6 +15839,7 @@ function getHardwareBackDestination(step, activeLesson, isAdmin, activeSupportId
     case "info-tips":
     case "info-about":
     case "info-privacy":
+    case "shops":
     case "info-faq":
     case "info-coach":
     case "info-rules":
@@ -15667,6 +15869,8 @@ function App() {
   const [authToken, setAuthToken] = useState(null);
   const [authUser, setAuthUser] = useState(null);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [shopsOn, setShopsOn] = useState(false);
+  useEffect(() => { if (authToken && !authUser?.isGuest) shopsApi(authToken, "GET", "").then((r) => { if (r?.ok) setShopsOn(r.enabled); }); }, [authToken]);
   useBackStep(privacyOpen, () => setPrivacyOpen(false));
   useEffect(() => { window.__openPrivacy = () => setPrivacyOpen(true); return () => { window.__openPrivacy = null; }; }, []);
   useEffect(() => { setActivityAccount(authUser?.identifier || "guest", authToken); }, [authUser?.identifier, authToken]);
@@ -16877,6 +17081,7 @@ function App() {
           )}
           {step === "home" && (
             <HomeScreen
+              shopsOn={shopsOn}
               onNavigate={setStep}
               menuOpen={menuOpen}
               setMenuOpen={setMenuOpen}
@@ -16974,6 +17179,7 @@ function App() {
             />
           )}
           {step === "stats" && <StatsScreen onBack={() => setStep("home")} />}
+          {step === "shops" && <ShopsScreen isAdmin={Boolean(authUser?.isAdmin)} authToken={authToken} onSupport={handleOpenSupport} onEnabledChange={setShopsOn} onBack={() => { setStep("home"); setMenuOpen(true); }} />}
           {step === "info-privacy" && <PrivacyScreen authToken={authToken} onBack={() => { setStep("home"); setMenuOpen(true); }} />}
           {step === "info-about" && (
             <EditableContent
