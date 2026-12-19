@@ -1027,7 +1027,7 @@ function CcIcon({ className, style }) {
   );
 }
 
-async function apiCreatePayment(token, plan) {
+async function apiCreatePayment(token, plan, code) {
   if (DEMO_MODE) {
     throw new Error(tr("سرور هنوز وصل نشده — این دکمه بعد از دیپلوی بک‌اند فعال می‌شه"));
   }
@@ -1037,7 +1037,7 @@ async function apiCreatePayment(token, plan) {
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ plan }),
+    body: JSON.stringify({ plan, ...(code ? { code } : {}) }),
   });
   if (res.status === 401) triggerAuthFailure();
   const data = await res.json().catch(() => ({}));
@@ -15378,6 +15378,156 @@ function PlanEditor({ planKey, initial, onSave, onReset, onClose }) {
   );
 }
 
+// ---------- کد تخفیف ----------
+async function discApi(token, method, path, body) {
+  if (DEMO_MODE || !token) return null;
+  try {
+    const res = await apiFetch(`${API_BASE_URL}/discounts${path}`, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const data = await res.json().catch(() => ({}));
+    return res.ok && data.ok ? data : { ok: false, error: data.error || "خطا در ارتباط با سرور" };
+  } catch { return { ok: false, error: "اینترنت را بررسی کن" }; }
+}
+const DC_CSS = "@keyframes dcSpin{to{transform:rotate(360deg)}}@keyframes dcText{0%{background-position:0% 50%}100%{background-position:200% 50%}}@keyframes dcSpark{0%{transform:translateY(0) scale(.4);opacity:0}25%{opacity:1}100%{transform:translateY(-70px) scale(1);opacity:0}}@keyframes dcSweep{0%{transform:translateX(-140%) skewX(-18deg)}100%{transform:translateX(280%) skewX(-18deg)}}@keyframes dcTick{0%{transform:rotateX(-80deg);opacity:.2}100%{transform:none;opacity:1}}@keyframes dcPulse{0%,100%{opacity:.55;transform:scale(1)}50%{opacity:1;transform:scale(1.08)}}@keyframes dcIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}";
+const faDate = (ms) => new Date(ms).toLocaleString("fa-IR", { dateStyle: "medium", timeStyle: "short" });
+function DcTile({ v, l }) {
+  return (
+    <div className="flex-1 text-center rounded-xl py-2" style={{ background: "rgba(0,0,0,.55)", border: "1px solid rgba(245,200,75,.35)" }}>
+      <div key={v} dir="ltr" className="text-2xl font-black" style={{ color: "#FFE9A8", animation: "dcTick .35s both", fontVariantNumeric: "tabular-nums" }}>{String(v).padStart(2, "0").replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[d])}</div>
+      <div className="text-[10px]" style={{ color: "#CFC9BF" }}>{l}</div>
+    </div>
+  );
+}
+function DiscountSection({ authToken, isLoggedIn, applied, setApplied }) {
+  const [camp, setCamp] = useState(null);
+  const [off, setOff] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  const [code, setCode] = useState("");
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const F = { fontFamily: "Vazirmatn, sans-serif" };
+  useEffect(() => { if (isLoggedIn) discApi(authToken, "GET", "/active").then((r) => { if (r?.ok) { setOff(r.now - Date.now()); setCamp(r.campaign); } }); }, [isLoggedIn, authToken]);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const left = camp ? camp.endsAt - (now + off) : 0;
+  useEffect(() => { if (camp && left <= 0) { setCamp(null); if (applied && applied.code === camp.code) setApplied(null); } }, [left <= 0]);
+  const apply = async (c) => {
+    const v = (c ?? code).trim();
+    if (!v) { setMsg({ e: true, t: "کد تخفیف را وارد کن" }); return; }
+    if (!isLoggedIn) { setMsg({ e: true, t: "اول باید وارد حسابت بشی" }); return; }
+    setBusy(true); setMsg(null);
+    const r = await discApi(authToken, "POST", "/check", { code: v });
+    setBusy(false);
+    if (r?.ok) { setApplied({ code: r.code, percent: r.percent, title: r.title, endsAt: r.endsAt, prices: r.prices, off: r.now - Date.now() }); setMsg({ e: false, t: `کد ${r.code} اعمال شد: ${r.percent.toLocaleString("fa-IR")}٪ تخفیف روی اشتراک‌ها` }); setCode(""); }
+    else setMsg({ e: true, t: r?.error || "خطا" });
+  };
+  const copy = () => { try { navigator.clipboard?.writeText(camp.code); } catch {} setCopied(true); setTimeout(() => setCopied(false), 1600); };
+  const d = Math.floor(left / 864e5), h = Math.floor(left / 36e5) % 24, m = Math.floor(left / 6e4) % 60, sc = Math.floor(left / 1000) % 60;
+  return (
+    <div className="mb-5 flex flex-col gap-3" dir={APP_DIR} style={F}>
+      <style>{DC_CSS}</style>
+      {camp && (
+        <>
+          <div className="relative rounded-3xl overflow-hidden" style={{ padding: 3, animation: "dcIn .6s both" }}>
+            <div aria-hidden="true" style={{ position: "absolute", inset: "-60%", background: "conic-gradient(from 0deg,#FFE9A8,#D91E2B,#4DA3FF,#F5C84B,#D91E2B,#FFE9A8)", animation: "dcSpin 5s linear infinite" }} />
+            <div className="relative rounded-3xl text-center px-4 py-6 overflow-hidden" style={{ background: "radial-gradient(120% 120% at 50% 0%,#3a0d12 0%,#12090b 70%)" }}>
+              {Array.from({ length: 9 }, (_, i) => <i key={i} aria-hidden="true" style={{ position: "absolute", bottom: 8, left: `${8 + i * 11}%`, color: i % 2 ? "#FFE9A8" : "#FF7A8A", fontSize: 12 + (i % 3) * 3, fontStyle: "normal", animation: `dcSpark ${2.4 + (i % 4) * 0.5}s ${i * 0.35}s infinite` }}>✦</i>)}
+              <span aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, width: 70, background: "linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent)", animation: "dcSweep 3.4s infinite" }} />
+              <div className="relative text-[11px] font-black tracking-widest mb-1" style={{ color: "#FF7A8A" }}>🔥 پیشنهاد ویژه 🔥</div>
+              <div data-testid="dc-title" className="relative font-black leading-tight" style={{ fontSize: 34, background: "linear-gradient(90deg,#FFF3B0,#F5C542,#FF4A57,#FFF3B0)", backgroundSize: "200% 100%", WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent", animation: "dcText 3s linear infinite" }}>{camp.title || "جشنواره تخفیف"}</div>
+              {camp.subtitle && <div className="relative text-xs mt-2 leading-6" style={{ color: "#E9DFD0" }}>{camp.subtitle}</div>}
+            </div>
+          </div>
+          <div className="flex gap-3" style={{ animation: "dcIn .6s .1s both" }}>
+            <div className="flex-1 rounded-2xl p-3 text-center" style={{ background: "linear-gradient(160deg,#0f2a1a,#0B0B0D)", border: "1px solid #12914A" }}>
+              <div className="text-[11px]" style={{ color: "#9FE6BE" }}>درصد تخفیف</div>
+              <div data-testid="dc-percent" className="text-4xl font-black" style={{ color: "#3DE08A", animation: "dcPulse 2s infinite" }}>٪{camp.percent.toLocaleString("fa-IR")}</div>
+            </div>
+            <div className="flex-[1.4] rounded-2xl p-3 text-center" style={{ background: "linear-gradient(160deg,#1c1710,#0B0B0D)", border: "1px dashed #F5C84B" }}>
+              <div className="text-[11px]" style={{ color: "#F5C84B" }}>کد تخفیف</div>
+              {camp.code ? <>
+                <div data-testid="dc-code" dir="ltr" className="text-2xl font-black tracking-widest my-0.5" style={{ color: "#FFE9A8" }}>{camp.code}</div>
+                <div className="flex gap-1.5 justify-center"><button onClick={copy} className="rounded-lg px-3 py-1 text-[11px] font-black" style={{ background: "#2c2a31", color: "#F3EEE6" }}>{copied ? "کپی شد ✓" : "کپی"}</button><button onClick={() => apply(camp.code)} data-testid="dc-use" className="rounded-lg px-3 py-1 text-[11px] font-black" style={{ background: "#D91E2B", color: "#fff" }}>اعمال</button></div>
+              </> : <div className="text-xs leading-6 py-2" style={{ color: "#CFC9BF" }}>کد را از مربی یا کانال بگیر</div>}
+            </div>
+          </div>
+          <div className="rounded-2xl p-3" style={{ background: "linear-gradient(160deg,#17161A,#0B0B0D)", border: "1px solid #3a3840", animation: "dcIn .6s .2s both" }}>
+            <div className="flex justify-between text-[11px] mb-2"><span style={{ color: "#FF7A8A" }} className="font-black">⏳ تا پایان تخفیف</span><span style={{ color: "#CFC9BF" }}>{faDate(camp.endsAt)}</span></div>
+            <div className="flex gap-2" dir="rtl"><DcTile v={d} l="روز" /><DcTile v={h} l="ساعت" /><DcTile v={m} l="دقیقه" /><DcTile v={sc} l="ثانیه" /></div>
+          </div>
+        </>
+      )}
+      <div className="rounded-2xl p-3" style={{ background: "#17161A", border: `1px solid ${applied ? "#12914A" : "#3a3840"}` }}>
+        {applied ? (
+          <div className="flex items-center gap-2"><span style={{ fontSize: 22 }}>✅</span><div className="flex-1"><div className="text-sm font-black" style={{ color: "#3DE08A" }} data-testid="dc-applied">کد {applied.code} • ٪{applied.percent.toLocaleString("fa-IR")} تخفیف اعمال شد</div><div className="text-[11px]" style={{ color: "#CFC9BF" }}>قیمت‌های جدید زیر دیده می‌شن و همین مبلغ به درگاه می‌ره.</div></div><button onClick={() => { setApplied(null); setMsg(null); }} className="rounded-lg px-3 py-1.5 text-xs font-black" style={{ background: "#2c2a31", color: "#F3EEE6" }}>حذف</button></div>
+        ) : (
+          <>
+            <div className="text-xs font-black mb-2" style={{ color: "#F3EEE6" }}>🏷 کد تخفیف داری؟</div>
+            <div className="flex gap-2"><input value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === "Enter" && apply()} dir="ltr" placeholder="CODE" data-testid="dc-input" className="flex-1 rounded-xl px-3 py-2.5 text-base font-black tracking-widest" style={{ ...F, background: "#0B0B0D", color: "#FFE9A8", border: "1px solid #3a3840", outline: "none", textTransform: "uppercase" }} /><button onClick={() => apply()} disabled={busy} data-testid="dc-apply" className="rounded-xl px-5 text-sm font-black" style={{ background: "linear-gradient(90deg,#D91E2B,#FF4A57)", color: "#fff", opacity: busy ? 0.6 : 1 }}>{busy ? "…" : "اعمال"}</button></div>
+          </>
+        )}
+        {msg && <div className="text-xs font-bold mt-2" data-testid="dc-msg" style={{ color: msg.e ? "#FF6B76" : "#3DE08A" }}>{msg.t}</div>}
+      </div>
+    </div>
+  );
+}
+function DiscountAdmin({ authToken }) {
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState([]);
+  const [planKeys, setPlanKeys] = useState([]);
+  const [f, setF] = useState(null);
+  const [msg, setMsg] = useState("");
+  useBackStep(Boolean(f), () => setF(null));
+  const load = () => discApi(authToken, "GET", "/admin").then((r) => { if (r?.ok) { setItems(r.items); setPlanKeys(r.plans); } });
+  useEffect(() => { if (open) load(); }, [open]);
+  const loc = (ms) => new Date(ms - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+  const blank = () => ({ code: "", title: "", subtitle: "", percent: 20, startsAt: Date.now(), endsAt: Date.now() + 7 * 864e5, maxUses: 0, perUser: true, active: true, featured: true, showCode: true, plans: [] });
+  const save = async () => {
+    setMsg("");
+    const body = { ...f, percent: Number(f.percent), maxUses: Number(f.maxUses) || 0 };
+    const r = f.id ? await discApi(authToken, "PUT", "/admin/" + f.id, body) : await discApi(authToken, "POST", "/admin", body);
+    if (r?.ok) { setF(null); load(); } else setMsg(r?.error || "خطا");
+  };
+  const toggle = async (it, k) => { await discApi(authToken, "PUT", "/admin/" + it.id, { [k]: !it[k] }); load(); };
+  const del = async (it) => { await discApi(authToken, "DELETE", "/admin/" + it.id); load(); };
+  const F = { fontFamily: "Vazirmatn, sans-serif" };
+  const inp = { ...F, width: "100%", borderRadius: 10, border: "1px solid #3a3840", background: "#0B0B0D", color: "#F3EEE6", padding: "8px 10px", fontSize: 13, outline: "none" };
+  const btn = { ...F, borderRadius: 8, padding: "5px 10px", fontSize: 11, fontWeight: 800, background: "#2c2a31", color: "#F3EEE6" };
+  const lab = (t, c) => <label className="flex flex-col gap-1 text-[11px] font-bold" style={{ color: "#CFC9BF" }}>{t}{c}</label>;
+  return (
+    <div className="mt-4 rounded-2xl p-3" style={{ background: "#17161A", border: "1px dashed #F3EEE6", ...F, color: "#F3EEE6" }}>
+      <button onClick={() => setOpen(!open)} data-testid="dc-admin-open" className="w-full flex items-center justify-between text-sm font-black"><span>🏷 مدیریت کدهای تخفیف (ادمین)</span><span>{open ? "▲" : "▼"}</span></button>
+      {open && !f && (
+        <div className="mt-3 flex flex-col gap-2">
+          <button onClick={() => { setF(blank()); setMsg(""); }} data-testid="dc-new" style={{ ...btn, background: "#D91E2B", padding: "9px" }}>＋ کد تخفیف جدید</button>
+          {items.length === 0 && <div className="text-xs text-center py-3" style={{ color: "#CFC9BF" }}>هنوز کدی نساخته‌ای.</div>}
+          {items.map((it) => (
+            <div key={it.id} className="rounded-xl p-2.5" style={{ background: "#0B0B0D", border: `1px solid ${it.active ? "#3a3840" : "#55252a"}` }}>
+              <div className="flex items-center gap-2"><b dir="ltr" style={{ color: "#FFE9A8" }}>{it.code}</b><span className="text-xs" style={{ color: "#3DE08A" }}>٪{it.percent.toLocaleString("fa-IR")}</span><span className="text-xs flex-1 truncate">{it.title}</span>{it.featured && <span className="text-[10px] rounded-full px-2" style={{ background: "#F5C84B", color: "#0B0B0D" }}>بنر</span>}</div>
+              <div className="text-[11px] mt-1" style={{ color: "#CFC9BF" }}>تا {faDate(it.endsAt)} • استفاده: {it.uses.toLocaleString("fa-IR")}{it.maxUses ? ` از ${it.maxUses.toLocaleString("fa-IR")}` : ""}</div>
+              <div className="flex gap-1.5 mt-2 flex-wrap"><button style={btn} onClick={() => { setF({ ...it }); setMsg(""); }}>✎ ویرایش</button><button style={btn} onClick={() => toggle(it, "active")}>{it.active ? "غیرفعال کن" : "فعال کن"}</button><button style={btn} onClick={() => toggle(it, "featured")}>{it.featured ? "حذف از بنر" : "نمایش در بنر"}</button><button style={{ ...btn, color: "#FF6B76" }} onClick={() => del(it)}>🗑</button></div>
+            </div>
+          ))}
+        </div>
+      )}
+      {open && f && (
+        <div className="mt-3 flex flex-col gap-2.5" data-testid="dc-form">
+          {lab("نام تخفیف (عنوان بزرگ بنر)", <input style={inp} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="مثلاً جشنواره یلدا" />)}
+          {lab("توضیح کوتاه زیر عنوان", <input style={inp} value={f.subtitle} onChange={(e) => setF({ ...f, subtitle: e.target.value })} placeholder="مثلاً فقط تا آخر هفته" />)}
+          <div className="flex gap-2">{lab("کد (انگلیسی)", <input dir="ltr" style={{ ...inp, textTransform: "uppercase" }} value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} data-testid="dc-f-code" />)}{lab("درصد (۱ تا ۹۰)", <input type="number" style={inp} value={f.percent} onChange={(e) => setF({ ...f, percent: e.target.value })} data-testid="dc-f-percent" />)}</div>
+          {lab("شروع", <input type="datetime-local" style={inp} value={loc(f.startsAt)} onChange={(e) => e.target.value && setF({ ...f, startsAt: new Date(e.target.value).getTime() })} />)}
+          {lab("پایان (شمارش معکوس تا این لحظه)", <input type="datetime-local" style={inp} value={loc(f.endsAt)} onChange={(e) => e.target.value && setF({ ...f, endsAt: new Date(e.target.value).getTime() })} />)}
+          {lab("حداکثر دفعات استفاده (۰ = نامحدود)", <input type="number" style={inp} value={f.maxUses} onChange={(e) => setF({ ...f, maxUses: e.target.value })} />)}
+          <div className="text-[11px] font-bold" style={{ color: "#CFC9BF" }}>اشتراک‌هایی که کد برایشان کار می‌کند (هیچ‌کدام = همه)</div>
+          <div className="flex flex-wrap gap-1.5">{planKeys.map((k) => <button key={k} onClick={() => setF({ ...f, plans: f.plans.includes(k) ? f.plans.filter((x) => x !== k) : [...f.plans, k] })} style={{ ...btn, background: f.plans.includes(k) ? "#12914A" : "#2c2a31" }}>{k}</button>)}</div>
+          {[["perUser", "هر کاربر فقط یک بار بتواند استفاده کند"], ["active", "فعال"], ["featured", "نمایش بنر و شمارش معکوس برای همه"], ["showCode", "نمایش خود کد داخل بنر"]].map(([k, t]) => <label key={k} className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" checked={Boolean(f[k])} onChange={(e) => setF({ ...f, [k]: e.target.checked })} />{t}</label>)}
+          <div className="flex gap-2"><button onClick={save} data-testid="dc-save" style={{ ...btn, background: "#12914A", padding: "9px 18px" }}>ذخیره</button><button onClick={() => setF(null)} style={btn}>انصراف</button></div>
+          {msg && <div className="text-xs font-bold" style={{ color: "#FF6B76" }}>{msg}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, authToken, isLoggedIn, onRequireLogin, onPlanConfirmed, chapterVisibility, chapterTitles, promoText, plans, isAdmin, onSavePromoText, onSavePlan, onResetPlan }) {
   const pl = mergePlans(plans);
   const [editingPlan, setEditingPlan] = useState(null); // یکی از PLAN_KEYS یا null
@@ -15391,6 +15541,7 @@ function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, 
   const goldUnlocked = Boolean(chapterVisibility?.fight || chapterVisibility?.fightb || chapterVisibility?.partner || chapterVisibility?.focus);
   const [loadingPlan, setLoadingPlan] = useState(null); // "silver" | null
   const [error, setError] = useState("");
+  const [applied, setApplied] = useState(null); // کد تخفیف اعمال‌شده
 
   useEffect(() => {
     if (!isLoggedIn || plan !== "none") return;
@@ -15419,7 +15570,7 @@ function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, 
     }
 
     try {
-      const url = await apiCreatePayment(authToken, planKey);
+      const url = await apiCreatePayment(authToken, planKey, applied && applied.prices[planKey] ? applied.code : "");
       window.location.href = url;
     } catch (err) {
       setError(err.message || tr("اتصال به درگاه پرداخت با خطا مواجه شد"));
@@ -15438,13 +15589,15 @@ function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, 
     const loading = loadingPlan === k;
     const canBuy = isC1 ? true : goldUnlocked;
     const ff = { fontFamily: "Vazirmatn, sans-serif" };
+    const dp = applied?.prices?.[k];
     return (
       <>
         <p style={{ ...ff, background: "linear-gradient(180deg, #FFF3B0 0%, #F5C542 45%, #B8801A 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent", filter: "drop-shadow(0 0 6px rgba(255,190,50,0.45))" }} className="text-xl font-black leading-tight mb-1">
           {tr("({n} ماهه)", { n: p.months.toLocaleString(NUM_LOCALE) })}</p>
         <div className="flex flex-wrap items-baseline justify-center gap-x-2 gap-y-0">
-          <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#3DE08A", textShadow: "0 0 12px rgba(61,224,138,0.45)" }} className="text-[32px] leading-tight font-black">
-            {formatPrice(p.price)}</span>
+          {dp && <span data-testid={"old-" + k} style={{ fontFamily: "Vazirmatn, sans-serif", color: "#9A98A0", textDecoration: "line-through", textDecorationColor: "#FF4A57", textDecorationThickness: 2 }} className="basis-full text-center text-lg font-black">{formatPrice(dp.original)}</span>}
+          <span data-testid={"price-" + k} style={{ fontFamily: "Vazirmatn, sans-serif", color: "#3DE08A", textShadow: "0 0 12px rgba(61,224,138,0.45)" }} className="text-[32px] leading-tight font-black">
+            {formatPrice(dp ? dp.final : p.price)}</span>
           <span style={{ ...ff, color: "#FFFFFF" }} className="text-sm font-black">{tr("تومان")}</span>
         </div>
         {p.badge !== "-" && (
@@ -15517,6 +15670,7 @@ function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, 
           {tr("دسترسی به دوره‌های آموزشی رو با یکی از این پلن‌ها باز کن")}</p>
       </div>
 
+      <DiscountSection authToken={authToken} isLoggedIn={isLoggedIn} applied={applied} setApplied={setApplied} />
       <style>{PLAN_CARD_CSS + PLAN_FRAME_CSS}</style>
 
       {/* پلن‌ها: قاب طلایی */}
@@ -15548,6 +15702,7 @@ function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, 
         </p>
       )}
 
+      {isAdmin && <DiscountAdmin authToken={authToken} />}
       <p style={{ fontFamily: "Vazirmatn, sans-serif", color: "#55535a" }} className="text-xs text-center leading-6 mt-5">
         {tr("پرداخت از طریق درگاه امن زرین‌پال انجام می‌شود.")}</p>
 
