@@ -40,13 +40,24 @@ fs.writeFileSync(gradlePath, content);
 console.log(`build.gradle patched — versionCode=${versionCode} versionName=${versionName}`);
 
 // ۴- اجازه‌ی موقعیت مکانی برای بخش دویدن (GPS)
+// افزونه‌ی GPS پس‌زمینه خودش «وجود GPS» رو اجباری اعلام می‌کنه و باعث می‌شه بازار اپ رو فقط برای گوشی‌های دارای GPS نشون بده.
+// اینجا با tools:node="replace" اجباری بودنش رو برمی‌داریم (GPS هنوز استفاده می‌شه ولی اجباری نیست).
 const manifestPath = "android/app/src/main/AndroidManifest.xml";
 let manifest = fs.readFileSync(manifestPath, "utf8");
-if (!manifest.includes("ACCESS_FINE_LOCATION")) {
-  manifest = manifest.replace("</manifest>", `    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="android.permission.VIBRATE" />
-    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
-</manifest>`);
+if (!manifest.includes('tools:node="replace"')) {
+  if (!manifest.includes("xmlns:tools=")) manifest = manifest.replace("<manifest ", '<manifest xmlns:tools="http://schemas.android.com/tools" ');
+  const need = (perm) => (manifest.includes(`android.permission.${perm}"`) ? "" : `    <uses-permission android:name="android.permission.${perm}" />\n`);
+  const feats = ["android.hardware.location.gps", "android.hardware.location.network", "android.hardware.location"]
+    .map((f) => `    <uses-feature android:name="${f}" android:required="false" tools:node="replace" />\n`).join("");
+  manifest = manifest.replace("</manifest>", need("ACCESS_COARSE_LOCATION") + need("ACCESS_FINE_LOCATION") + need("VIBRATE") + feats + "</manifest>");
   fs.writeFileSync(manifestPath, manifest);
+  console.log("AndroidManifest patched (location permissions, GPS not required)");
+}
+
+// ۵- ویدیوهای آفلاین توی پشتیبان‌گیری گوشی نرن و صدای اپ توسط ضبط‌کننده‌ی صفحه ضبط نشه
+{
+  let m = fs.readFileSync(manifestPath, "utf8");
+  m = m.replace(/android:allowBackup="true"/, 'android:allowBackup="false"');
+  if (!m.includes("allowAudioPlaybackCapture")) m = m.replace("<application", '<application android:allowAudioPlaybackCapture="false"');
+  fs.writeFileSync(manifestPath, m);
 }
