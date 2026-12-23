@@ -1805,6 +1805,7 @@ function OfflineGateScreen({ onRetry, checking }) {
       >
         {checking ? tr("در حال بررسی…") : tr("تلاش دوباره")}
       </button>
+      {offlineAvailable() && <button onClick={() => window.__openOffline?.()} className="mt-3 rounded-xl px-6 py-3 text-sm font-black" style={{ fontFamily: "Vazirmatn, sans-serif", color: "#fff", border: "1px solid #5B9CF0" }}>⬇ {tr("کتابخانه آفلاین")}</button>}
     </div>
   );
 }
@@ -5965,6 +5966,28 @@ const RunSplits = ({ splits }) => splits && splits.length ? (
   <div className="text-xs">{splits.map((s, i) => <div key={i} className="flex justify-between" style={{ borderTop: "1px solid #2c2a31", padding: "3px 0" }}><span>کیلومتر {i + 1}</span><b dir="ltr" style={{ color: s === Math.min(...splits) ? "#39FF88" : "inherit" }}>{fmtMMSS(s)}</b></div>)}</div>
 ) : null;
 
+function RunCard({ run, onClose, onShare }) {
+  const cell = (l, v) => <div className="flex-1 text-center rounded-2xl py-2" style={{ background: "#F4F2EE" }}><div dir="ltr" style={{ fontSize: 24, fontWeight: 900 }}>{v}</div><div style={{ fontSize: 11, color: "#5B5961" }}>{l}</div></div>;
+  const splits = run.splits || [];
+  return (
+    <div data-testid="run-card" dir={APP_DIR} className="flex flex-col gap-2" style={{ position: "fixed", inset: 0, zIndex: 9999, background: "#fff", color: "#0B0B0D", fontFamily: "Vazirmatn, sans-serif", padding: "calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom))", overflowY: "auto" }}>
+      <div className="text-center">
+        <div className="text-base font-black">{tr("دویدن")} • {RUN_TYPES[run.type]?.name}</div>
+        <div className="text-xs" style={{ color: "#5B5961" }}>{new Date(run.t).toLocaleString(NUM_LOCALE, { dateStyle: "medium", timeStyle: "short" })} — Naseri Boxing</div>
+        {run.saved === false && <div className="text-xs font-black" style={{ color: "#D91E2B" }}>{tr("کمتر از ۱ دقیقه بود؛ ذخیره نشد")}</div>}
+      </div>
+      {run.pts?.length > 1 && <RunMap pts={run.pts} height={splits.length > 8 ? "26vh" : "38vh"} />}
+      <div className="flex gap-2">{cell(tr("کیلومتر"), (run.m / 1000).toFixed(2))}{cell(tr("زمان"), runTime(run.sec))}</div>
+      <div className="flex gap-2">{cell(tr("دقیقه/کیلومتر"), runPace(run.sec, run.m))}{cell(tr("کالری"), run.kcal)}</div>
+      {splits.length > 0 && <div className="grid grid-cols-4 gap-1 text-[11px] text-center">{splits.map((x, i) => <div key={i} className="rounded-lg py-1" style={{ background: "#F4F2EE" }}>{tr("کیلومتر")} {i + 1}<br /><b dir="ltr">{fmtMMSS(x)}</b></div>)}</div>}
+      <div className="flex gap-2 justify-center mt-auto pt-1">
+        <button onClick={onShare} className="rounded-full px-5 py-2.5 text-sm font-black" style={{ border: "2px solid #E3E1DC" }}>{tr("اشتراک‌گذاری")}</button>
+        <button onClick={onClose} className="rounded-full px-6 py-2.5 text-sm font-black" style={{ background: "#FF4F6B", color: "#fff" }}>{tr("بازگشت")}</button>
+      </div>
+    </div>
+  );
+}
+const shareRun = (r) => { const text = `دویدن من: ${(r.m / 1000).toFixed(2)} کیلومتر در ${runTime(r.sec)} (${runPace(r.sec, r.m)} دقیقه/کیلومتر) — Naseri Boxing`; const S = runNative()?.Plugins?.Share; (S ? S.share({ text }) : navigator.share ? navigator.share({ text }) : navigator.clipboard?.writeText(text))?.catch?.(() => {}); };
 const RUN_TIPS = [["کشش پیش از دو", "برای پیشگیری از آسیب‌ها ضروری است."], ["گرم کردن ۵ دقیقه‌ای", "با راه رفتن تند شروع کن، بعد آرام آرام بدو."], ["نفس‌گیری", "از بینی بگیر و از دهان بده؛ ریتم ۳ قدم دم، ۲ قدم بازدم."], ["کفش مناسب", "کفش دویدن را هر ۶۰۰ تا ۸۰۰ کیلومتر عوض کن."], ["افزایش تدریجی", "مسافت هفتگی را بیشتر از ۱۰٪ زیاد نکن."], ["آب", "قبل و بعد از دویدن آب بنوش؛ در دوی طولانی حین دویدن هم."], ["سرد کردن", "۵ دقیقه راه برو و بعد عضلات پا را بکش."]];
 function RunMapFull({ pts, pos, follow, fit, onDrag }) {
   const el = useRef(null), M = useRef(null), drag = useRef(onDrag);
@@ -6210,7 +6233,8 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
     if (saved) logActivity("run", { min: item.sec / 60, km: item.m / 1000, kcal: item.kcal });
     if (saved) { const next = [item, ...hist].slice(0, 200); setHist(next); AppStorage.set(runKey(accountId), JSON.stringify(next)); apiSyncRuns(authToken, [item]); }
     release();
-    setLive((x) => ({ ...x, ...item, done: true, saved }));
+    setLive(null);
+    setOpen({ ...item, saved });
   };
 
   const card = { background: "#17161A", border: "1px solid #3a3840", borderRadius: 14, padding: 12 };
@@ -6327,8 +6351,7 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
           {paced.length > 0 && <div className="font-black mb-1" style={{ color: "#F5C84B" }}>رکورد: {(Math.max(...paced.map((h) => h.m)) / 1000).toFixed(2)} کیلومتر • بهترین سرعت {paced.map((h) => runPace(h.sec, h.m)).sort()[0]}</div>}
           {hist.slice(0, 15).map((h) => (
             <div key={h.t} style={{ borderTop: "1px solid #2c2a31" }}>
-              <button onClick={() => setOpen(open === h.t ? null : h.t)} className="w-full flex justify-between gap-2 py-1"><span>{new Date(h.t).toLocaleDateString("fa-IR")} {RUN_TYPES[h.type]?.name}</span><span dir="ltr">{(h.m / 1000).toFixed(2)}km · {runTime(h.sec)}</span></button>
-              {open === h.t && <div className="flex flex-col gap-2 pb-2">{h.pts?.length > 1 && <RunMap pts={h.pts} height={180} />}<div>سرعت {runPace(h.sec, h.m)} • {h.kcal} کالری</div><RunSplits splits={h.splits} /></div>}
+              <button onClick={() => setOpen(h)} className="w-full flex justify-between gap-2 py-1"><span>{new Date(h.t).toLocaleDateString("fa-IR")} {RUN_TYPES[h.type]?.name}</span><span dir="ltr">{(h.m / 1000).toFixed(2)}km · {runTime(h.sec)}</span></button>
             </div>
           ))}
         </div>
@@ -6342,6 +6365,7 @@ function RunScreen({ onBack, isAdmin, isPaid, accountId, authToken, onSubscribe,
   return (
     <div className="flex-1 flex flex-col" dir={APP_DIR} style={{ ...F, background: "#fff", color: "#0B0B0D", minHeight: 0 }}>
       {askUI}
+      {open && <RunCard run={open} onClose={() => setOpen(null)} onShare={() => shareRun(open)} />}
       {sheet && <div className="fixed inset-0 flex flex-col" style={{ zIndex: 2000, background: "#0B0B0D" }}>{form(() => setSheet(false))}</div>}
       <button onClick={() => setSheet(true)} data-testid="run-top" dir="ltr" className="flex items-start" style={{ padding: "10px 6px 4px", borderBottom: "1px solid #ECEAE5" }}>
         {[["زمان", "0:00:00"], ["کیلومتر", "0.00"], ["دقیقه/کیلومتر", "0:00"]].map(([l, v]) => <div key={l} className="flex-1 text-center"><div dir="ltr" style={{ fontSize: 34, fontWeight: 900, lineHeight: 1.1 }}>{v}</div><div style={{ fontSize: 12, color: "#5B5961" }}>{l}</div></div>)}
@@ -7980,7 +8004,7 @@ function ShopsScreen({ onBack, isAdmin, authToken, onSupport, onEnabledChange })
                 <input style={inp} placeholder="نوشته‌ی دکمه (مثلاً اینستاگرام فروشگاه)" value={draft.linkLabel || ""} onChange={(e) => setDraft({ ...draft, linkLabel: e.target.value })} />
                 <input style={{ ...inp, direction: "ltr", textAlign: "left" }} placeholder="لینک اینستاگرام یا سایت (یا @آیدی)" value={draft.linkUrl || ""} onChange={(e) => setDraft({ ...draft, linkUrl: e.target.value })} />
                 <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={draft.active !== false} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> فعال (نمایش برای کاربران)</label>
-                <div className="flex gap-2 flex-wrap"><button onClick={save} data-testid="shop-save" style={{ ...ab, background: "#12914A" }}>{busy === "save" ? "…" : "ذخیره"}</button><button onClick={() => pick("cover")} style={ab}>🖼 عکس مربع لیست</button><button onClick={() => pick("photo")} disabled={photos.length >= 10} style={{ ...ab, opacity: photos.length >= 10 ? 0.4 : 1 }}>＋ عکس فروشگاه ({photos.length}/10)</button></div>
+                <div className="flex gap-2 flex-wrap"><button onClick={save} data-testid="shop-save" style={{ ...ab, background: "#12914A" }}>{busy === "save" ? "…" : "ذخیره"}</button><button onClick={() => pick("cover")} style={ab}>🖼 عکس مربع لیست (۹۰۰×۹۰۰)</button><button onClick={() => pick("photo")} disabled={photos.length >= 10} style={{ ...ab, opacity: photos.length >= 10 ? 0.4 : 1 }}>＋ عکس فروشگاه ۹۰۰×۹۰۰ ({photos.length}/10)</button></div>
                 {sel.cover && <div className="flex items-center gap-2 text-xs"><img src={abs(sel.cover)} alt="" style={{ width: 54, height: 54, borderRadius: 10, objectFit: "cover" }} /><button onClick={() => delImg("cover")} style={{ ...ab, background: "#D91E2B" }}>حذف عکس لیست</button>{sel.logo && <button onClick={() => delImg("logo")} style={{ ...ab, background: "#D91E2B" }}>حذف لوگو</button>}</div>}
                 {delAsk ? <div className="flex gap-2 items-center"><span className="text-xs font-bold">حذف همیشگی؟</span><button onClick={del} data-testid="shop-del-ok" style={{ ...ab, background: "#D91E2B" }}>بله</button><button onClick={() => setDelAsk(false)} style={ab}>نه</button></div> : <button onClick={() => setDelAsk(true)} style={{ ...ab, background: "#fff", color: "#D91E2B", border: "1px solid #D91E2B" }}>🗑 حذف فروشگاه</button>}
                 {msg && <div className="text-xs font-bold" style={{ color: msg.includes("✓") ? "#12914A" : "#D91E2B" }}>{msg}</div>}
@@ -9882,6 +9906,7 @@ async function apiDeleteExerciseVideo(key, token) {
 // ویدیوی تکرارشونده‌ی یه حرکت (بی‌صدا، خودکار، حلقه‌ای)
 function ExerciseClip({ name, exVideos, height = 170 }) {
   const url = exVideos && (exVideos[pgKey(exKeyName(name))] || exVideos[pgKey(name)]);
+  useScreenSecure(Boolean(url) && !window.__isAdminViewer);
   if (!url) return null;
   return (
     <video key={url} src={url} autoPlay loop muted playsInline preload="auto" controlsList="nodownload noplaybackrate" disablePictureInPicture
@@ -12270,7 +12295,8 @@ async function apiDeleteBanner(id, token, group = "top") {
   return (data.banners || []).map((b) => ({ id: b.id, url: toAbsoluteVideoUrl(b.url) }));
 }
 // بنرهای تبلیغاتی بالای صفحه‌ی هوم؛ ادمین می‌تونه عکس جدید اضافه کنه، عوض کنه یا حذف کنه
-function HmBanners({ isAdmin, authToken, group = "top", auto = true }) {
+const BANNER_SIZE = { top: "۱۴۰۰ × ۵۳۳", mid: "۱۴۰۰ × ۵۳۳", sub: "۱۲۰۰ × ۶۰۰" };
+function HmBanners({ isAdmin, authToken, group = "top", auto = true, fallback = null }) {
   const [list, setList] = useState(null);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
@@ -12326,8 +12352,8 @@ function HmBanners({ isAdmin, authToken, group = "top", auto = true }) {
     finally { setBusy(""); }
   };
   const items = list || [];
-  if (!items.length && !isAdmin) return null;
-  const card = { flex: "0 0 100%", width: "100%", aspectRatio: "21 / 8", scrollSnapAlign: "start" };
+  if (!items.length && !isAdmin) return fallback;
+  const card = { flex: "0 0 100%", width: "100%", aspectRatio: group === "sub" ? "2 / 1" : "21 / 8", scrollSnapAlign: "start" };
   return (
     <div className="mb-4" style={{ margin: "0 -20px 16px", padding: "12px 20px 12px", background: "transparent" }}>
       <div ref={scrollRef} className="flex gap-3 overflow-x-auto" style={{ scrollSnapType: isAdmin || !auto ? "x mandatory" : "none", overflowX: isAdmin || !auto ? "auto" : "hidden", touchAction: isAdmin || !auto ? "pan-x pan-y" : "pan-y", scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}>
@@ -12351,10 +12377,11 @@ function HmBanners({ isAdmin, authToken, group = "top", auto = true }) {
           <button disabled={!!busy} onClick={() => addRef.current?.click()} className="shrink-0 rounded-2xl flex flex-col items-center justify-center gap-1" style={{ ...card, background: "#2B2C30", border: "1.5px dashed rgba(243,238,230,0.6)", color: "#F3EEE6", fontFamily: "Vazirmatn, sans-serif" }}>
             <span style={{ fontSize: 30, lineHeight: 1 }}>{busy === "new" ? "..." : "+"}</span>
             <span className="text-xs font-black">{tr("افزودن بنر تبلیغاتی")}</span>
-            <span className="text-[10px]">{tr("نسبت پیشنهادی ۲۱ به ۸")}</span>
+            <span className="text-[11px] font-black" style={{ color: "#F5C84B" }}>اندازه عکس: {BANNER_SIZE[group]} پیکسل</span>
           </button>
         )}
       </div>
+      {!items.length && fallback}
       {isAdmin && err && <div className="mt-1.5 text-[11px] text-center" style={{ fontFamily: "Vazirmatn, sans-serif", color: "#FF6B76" }}>{err}</div>}
       {isAdmin && (
         <>
@@ -12489,6 +12516,134 @@ function HmShortcuts({ items }) {
           </svg>
         </button>
       ))}
+    </div>
+  );
+}
+
+// ---------- کتابخانه‌ی آفلاین: ویدیوها در حافظه‌ی خصوصی خود اپ (در گالری و فایل‌منیجر دیده نمی‌شن) ----------
+const offFS = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.Filesystem : null);
+const offlineAvailable = () => Boolean(offFS());
+const OFF_GOLD = ["fight", "fightb", "partner", "focus"];
+const offKey = (acc) => `offlib-${acc}`;
+const offDir = (acc) => `offlib/${String(acc).replace(/[^a-zA-Z0-9]/g, "_")}`;
+function offAllowed(lib, key) {
+  if (lib.isAdmin) return true;
+  const now = Date.now();
+  if (now < (lib.seen || 0) - 864e5) return false; // عقب کشیدن ساعت گوشی
+  if (lib.planExpiresAt && now > lib.planExpiresAt) return false;
+  return OFF_GOLD.includes(key) ? lib.plan === "gold" : lib.plan === "silver" || lib.plan === "gold";
+}
+
+function OfflineLibrary({ user, authToken, chapters, videos, visibility, onBack }) {
+  const [acc, setAcc] = useState(user?.identifier || null);
+  const [lib, setLib] = useState(null);
+  const [busy, setBusy] = useState(null); // { key, done, total }
+  const [msg, setMsg] = useState("");
+  const [open, setOpen] = useState(null);
+  const [play, setPlay] = useState(null); // { src, id }
+  const cancel = useRef(false);
+  const libRef = useRef(null);
+  useScreenSecure(Boolean(play) && !user?.isAdmin);
+  useBackStep(Boolean(play), () => setPlay(null));
+
+  const save = (next) => { libRef.current = next; setLib(next); AppStorage.set(offKey(next.acc), JSON.stringify(next)); };
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const id = user?.identifier || (await AppStorage.get("offlib-owner"));
+      if (!alive) return;
+      if (!id) { setLib({ items: {} }); return; }
+      let o = null;
+      try { o = JSON.parse(await AppStorage.get(offKey(id))); } catch {}
+      o = { items: {}, ...(o || {}), acc: id };
+      if (user?.identifier) Object.assign(o, { plan: user.plan, planExpiresAt: user.planExpiresAt, isAdmin: Boolean(user.isAdmin), seen: Date.now() });
+      else o.seen = Math.max(o.seen || 0, Date.now());
+      if (alive) { setAcc(id); save(o); }
+    })();
+    return () => { alive = false; cancel.current = true; window.Capacitor?.Plugins?.KeepAwake?.allowSleep?.(); };
+  }, []);
+
+  const download = async (ch) => {
+    const FS = offFS();
+    if (!FS || busy || !acc) return;
+    cancel.current = false;
+    setMsg("");
+    setBusy({ key: ch.key, done: 0, total: 0 });
+    window.Capacitor?.Plugins?.KeepAwake?.keepAwake?.();
+    let failed = 0;
+    try {
+      const fresh = (await apiFetchVideos(authToken)) || videos; // لینک امضادار تازه
+      const list = ch.items.filter((it) => fresh[`${ch.key}-${it.n}`]);
+      const dir = offDir(acc);
+      try { await FS.mkdir({ path: dir, directory: "DATA", recursive: true }); } catch {}
+      for (let i = 0; i < list.length && !cancel.current; i++) {
+        const it = list[i], id = `${ch.key}-${it.n}`, url = fresh[id];
+        setBusy({ key: ch.key, done: i, total: list.length });
+        if (libRef.current.items[id]) continue;
+        const ext = (url.split("?")[0].match(/\.(mp4|mov|m4v|webm)$/i) || [".mp4"])[0];
+        const path = `${dir}/${id}${ext}`;
+        try {
+          await FS.downloadFile({ url, path: `${path}.part`, directory: "DATA" });
+          const st = await FS.stat({ path: `${path}.part`, directory: "DATA" });
+          if (!(st.size > 20000)) throw new Error("bad file");
+          await FS.rename({ from: `${path}.part`, to: path, directory: "DATA" });
+          save({ ...libRef.current, items: { ...libRef.current.items, [id]: { key: ch.key, ch: ch.title, n: it.n, t: it.t, path, size: st.size } } });
+        } catch {
+          failed++;
+          try { await FS.deleteFile({ path: `${path}.part`, directory: "DATA" }); } catch {}
+        }
+      }
+    } catch { failed++; }
+    window.Capacitor?.Plugins?.KeepAwake?.allowSleep?.();
+    if (failed) setMsg(tr("دانلود کامل نشد؛ دوباره بزن تا ادامه بده."));
+    setBusy(null);
+  };
+
+  const remove = async (key) => {
+    const items = { ...libRef.current.items };
+    for (const [id, v] of Object.entries(items)) {
+      if (v.key !== key) continue;
+      try { await offFS().deleteFile({ path: v.path, directory: "DATA" }); } catch {}
+      delete items[id];
+    }
+    save({ ...libRef.current, items });
+  };
+
+  const watch = async (id, v) => {
+    if (!offAllowed(lib, v.key)) { setMsg(tr("اشتراک تو تمام شده؛ برای تماشا تمدیدش کن.")); return; }
+    const { uri } = await offFS().getUri({ path: v.path, directory: "DATA" });
+    setPlay({ id, src: window.Capacitor.convertFileSrc(uri) });
+  };
+
+  const items = Object.entries(lib?.items || {});
+  const online = Boolean(user?.identifier && authToken);
+  const shown = (online ? chapters : [...new Set(items.map(([, v]) => v.key))].map((key) => ({ key, title: items.find(([, v]) => v.key === key)[1].ch, items: [] })))
+    .filter((c) => !online || items.some(([, v]) => v.key === c.key) || (offAllowed({ ...(lib || {}), plan: user.plan, planExpiresAt: user.planExpiresAt, isAdmin: user.isAdmin, seen: 0 }, c.key) && (user.isAdmin || !OFF_GOLD.includes(c.key) || visibility?.[c.key]) && c.items.some((it) => videos[`${c.key}-${it.n}`])));
+  const btn = (bg) => ({ background: bg, color: "#fff", borderRadius: 10, padding: "7px 14px", fontSize: 12, fontWeight: 900 });
+  return (
+    <div data-testid="offline-lib" dir={APP_DIR} className="fixed inset-0 overflow-y-auto" style={{ zIndex: 6400, background: "#0B0B0D", color: "#F3EEE6", fontFamily: "Vazirmatn, sans-serif", padding: "calc(14px + env(safe-area-inset-top)) 16px 40px" }}>
+      <div className="flex items-center justify-between mb-3"><button onClick={onBack} style={btn("#2B2C30")}>{tr("› بازگشت")}</button><h1 className="text-base font-black">{tr("کتابخانه آفلاین")}</h1></div>
+      <div className="text-xs leading-6 mb-3" style={{ color: "#CFC9BF" }}>{tr("ویدیوها فقط داخل همین اپ ذخیره می‌شن. تا پایان دانلود در این صفحه بمان.")}</div>
+      {msg && <div className="text-xs font-black mb-3" style={{ color: "#F5C84B" }}>{msg}</div>}
+      {play && <div className="mb-3"><VideoPlayer key={play.id} src={play.src} storageScope={acc} subKey={play.id} subVersion={0} local /></div>}
+      {lib && !shown.length && <div className="text-sm text-center mt-10">{tr("هنوز فصلی دانلود نشده.")}</div>}
+      {shown.map((c) => {
+        const mine = items.filter(([, v]) => v.key === c.key).sort((a, b) => a[1].n - b[1].n);
+        const mb = Math.round(mine.reduce((a, [, v]) => a + v.size, 0) / 1048576);
+        const loading = busy?.key === c.key;
+        return (
+          <div key={c.key} className="rounded-2xl p-3 mb-3" style={{ background: "#17161A", border: "1px solid #3a3840" }}>
+            <button onClick={() => setOpen(open === c.key ? null : c.key)} className="w-full flex justify-between text-sm font-black mb-2"><span>{c.title}</span><span dir="ltr" style={{ color: "#8CC4FF" }}>{mine.length} ▾ {mb} MB</span></button>
+            <div className="flex gap-2 items-center">
+              {online && (loading ? <button onClick={() => { cancel.current = true; }} style={btn("#55535a")}>{tr("توقف")}</button> : <button disabled={Boolean(busy)} onClick={() => download(c)} style={{ ...btn("#1E6FD9"), opacity: busy ? 0.4 : 1 }}>⬇ {tr("دانلود فصل")}</button>)}
+              {mine.length > 0 && !busy && <button onClick={() => { setPlay(null); remove(c.key); }} style={btn("#D91E2B")}>{tr("حذف")}</button>}
+              {loading && <span className="text-xs" dir="ltr">{busy.done} / {busy.total}</span>}
+            </div>
+            {open === c.key && mine.map(([id, v]) => <button key={id} onClick={() => watch(id, v)} className="w-full text-start text-xs py-2.5 mt-1" style={{ borderTop: "1px solid #2c2a31" }}>▶ {v.n}. {v.t}</button>)}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -12734,6 +12889,9 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
                   ]} />
                 </div>
 
+                {offlineAvailable() && (isAdmin || plan === "silver" || plan === "gold") && (
+                  <button onClick={() => window.__openOffline?.()} data-testid="offline-open" className="w-full mt-6 rounded-2xl py-3.5 text-sm font-black" style={{ fontFamily: "Vazirmatn, sans-serif", color: "#fff", background: "linear-gradient(135deg,#1E6FD9,#0F3F85)", border: "1px solid #5B9CF0" }}>⬇ {tr("دانلود کتابخانه آفلاین فصل‌ها")}</button>
+                )}
                 <div className="mt-6">
                   <HmSectionTitle title="دوره A" sub="سه فصل اول" color="#F2CF5E" gold />
                   <HmRow tone="blue" auto>
@@ -13320,7 +13478,7 @@ function ShrinkIcon({ className }) {
   );
 }
 
-function VideoPlayer({ src, onComplete, onTick, storageScope, subKey, subVersion }) {
+function VideoPlayer({ src, onComplete, onTick, storageScope, subKey, subVersion, local }) {
   const videoRef = useRef(null);
   const containerRef = useRef(null);
   const barRef = useRef(null);
@@ -14018,7 +14176,7 @@ function VideoPlayer({ src, onComplete, onTick, storageScope, subKey, subVersion
               animation: "vpSpin 0.8s linear infinite",
             }}
           />
-          {(netState === "offline" || netState === "blocked" || slowBuffer || netState === "weak") && (
+          {!local && (netState === "offline" || netState === "blocked" || slowBuffer || netState === "weak") && (
             <span
               style={{
                 fontFamily: "Vazirmatn, sans-serif",
@@ -14323,6 +14481,16 @@ function setScreenCaptureBlocked(blocked) {
   else PS.disable?.().catch(() => {});
 }
 
+// محافظت فقط وقتی ویدیو روی صفحه‌ست (شمارنده، تا چند ویدیو همدیگه رو خاموش نکنن)
+let secureHolders = 0;
+function useScreenSecure(active) {
+  useEffect(() => {
+    if (!active) return undefined;
+    if (secureHolders++ === 0) setScreenCaptureBlocked(true);
+    return () => { if (--secureHolders === 0) setScreenCaptureBlocked(false); };
+  }, [active]);
+}
+
 function LessonScreen({ item, videoSrc, curriculumKey, isAdmin, authToken, accountId, videosStatus, onRetryVideos, onUploaded, onRename, onComplete, onPracticeTick, onBack }) {
   const connectivityState = useConnectivity();
   const fileRef = useRef(null);
@@ -14385,11 +14553,7 @@ function LessonScreen({ item, videoSrc, curriculumKey, isAdmin, authToken, accou
   };
 
   // تا وقتی کاربر توی صفحه‌ی ویدیوئه، اسکرین‌شات و ضبط صفحه مسدود می‌شه؛ با خروج از این صفحه دوباره آزاد می‌شه
-  useEffect(() => {
-    // ادمین آزاده اسکرین‌شات و ضبط صفحه بگیره
-    setScreenCaptureBlocked(!isAdmin);
-    return () => setScreenCaptureBlocked(false);
-  }, [isAdmin]);
+  useScreenSecure(!isAdmin); // ادمین آزاده اسکرین‌شات و ضبط صفحه بگیره
 
   // نسخه‌ی وب: مرورگر اجازه‌ی مسدودسازی واقعی نمی‌ده؛ اینجا حداکثر کاری که می‌شه کرد برای کاربرهای عادی (نه ادمین):
   // با PrintScreen / Win+Shift+S / Ctrl+P / تب مخفی‌شدن ویدیو موقتاً مخفی می‌شه و کلیپ‌بورد پاک می‌شه
@@ -15664,7 +15828,7 @@ function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, 
           {badgeLabel}
         </h1>
         <div style={{ alignSelf: "stretch", margin: "4px -20px 12px", padding: "12px 20px", background: "transparent" }}>
-          <PromoBanner text={promoText} isAdmin={isAdmin} onSave={onSavePromoText} />
+          <HmBanners isAdmin={isAdmin} authToken={authToken} group="sub" fallback={<PromoBanner text={promoText} isAdmin={isAdmin} onSave={onSavePromoText} />} />
         </div>
         <p style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6", maxWidth: "280px" }} className="text-xs leading-6">
           {tr("دسترسی به دوره‌های آموزشی رو با یکی از این پلن‌ها باز کن")}</p>
@@ -16027,6 +16191,9 @@ function App() {
   const [shopsOn, setShopsOn] = useState(false);
   useEffect(() => { if (authToken && !authUser?.isGuest) shopsApi(authToken, "GET", "").then((r) => { if (r?.ok) setShopsOn(r.enabled); }); }, [authToken]);
   useBackStep(privacyOpen, () => setPrivacyOpen(false));
+  const [offOpen, setOffOpen] = useState(false);
+  useBackStep(offOpen, () => setOffOpen(false));
+  useEffect(() => { window.__openOffline = () => setOffOpen(true); return () => { window.__openOffline = null; }; }, []);
   useEffect(() => { window.__openPrivacy = () => setPrivacyOpen(true); return () => { window.__openPrivacy = null; }; }, []);
   useEffect(() => { setActivityAccount(authUser?.identifier || "guest", authToken); }, [authUser?.identifier, authToken]);
   const [bootGate, setBootGate] = useState("checking"); // checking | offline | ok
@@ -16777,6 +16944,8 @@ function App() {
   // و اطلاعات همون حسابِ جدید از روی گوشی لود می‌شه.
   const accountId = authUser?.identifier || null;
   const accountIdRef = useRef(null);
+  window.__isAdminViewer = Boolean(authUser?.isAdmin);
+  useEffect(() => { if (accountId) AppStorage.set("offlib-owner", accountId); }, [accountId]);
   accountIdRef.current = accountId;
   const loadedAccountRef = useRef(null);
 
@@ -17151,6 +17320,7 @@ function App() {
   };
 
   const handleLogout = async () => {
+    AppStorage.set("offlib-owner", "");
     if (authUser?.isGuest) { handleLeaveGuest(); return; }
     // قبل از خروج، تغییرات ارسال‌نشده‌ی پیشرفت رو (حداکثر ۲.۵ ثانیه) به سرور می‌فرستیم
     clearTimeout(syncTimerRef.current);
@@ -17195,6 +17365,8 @@ function App() {
         <IosInstallHint />
         <GuideLayer step={step} menuOpen={menuOpen} name={profileName} />
         <AchievementToast />
+        {offOpen && <OfflineLibrary user={authUser} authToken={authToken} onBack={() => setOffOpen(false)} videos={videos} visibility={chapterVisibility}
+          chapters={["extra", "basic", "advanced", "fight", "fightb", "partner", "focus"].map((key) => ({ key, title: chapterTitles?.[key] || DEFAULT_CHAPTER_TITLES[key], items: ({ extra: curriculumExtraMerged, basic: curriculumBasicMerged, advanced: curriculumAdvancedMerged, fight: curriculumFightMerged, fightb: curriculumFightbMerged, partner: curriculumPartnerMerged, focus: curriculumFocusMerged })[key] || [] }))} />}
         {privacyOpen && <div className="fixed inset-0 flex flex-col" style={{ zIndex: 6500, background: "#0B0B0D" }}><PrivacyScreen authToken={authToken} onBack={() => setPrivacyOpen(false)} /></div>}
         <PhoneMock bgImage={getScreenBackground(step)} fullBg={usesHomeBg(step)} pencil={!(usesHomeBg(step) || step === "subscription" || step === "profile" || step === "lesson" || (typeof step === "string" && step.startsWith("curriculum-")))}>
           <TopNotch />
