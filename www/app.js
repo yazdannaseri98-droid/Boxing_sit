@@ -7146,8 +7146,8 @@ const SHOP_CATS = [
   { key: "wraps", label: "\u0628\u0627\u0646\u062F\u0627\u0698", img: "assets/shop-cut-wraps.webp", re: /بانداژ|باند|wrap/i },
   { key: "safety", label: "\u0644\u0648\u0627\u0632\u0645 \u0627\u06CC\u0645\u0646\u06CC", img: "assets/shop-cut-helmet.webp", re: /کلاه|کاپ|محافظ|ایمنی|ساق/ },
   { key: "mouth", label: "\u0645\u062D\u0627\u0641\u0638 \u062F\u0646\u062F\u0627\u0646", img: "assets/shop-cut-mouthguard.webp", re: /دندان|لثه/ },
-  { key: "wear", label: "\u0644\u0628\u0627\u0633 \u0628\u0648\u06A9\u0633", img: "", re: /لباس|شورت|تیشرت|تی‌شرت|رکابی|حوله|ربدوشامبر/ },
-  { key: "other", label: "\u0633\u0627\u06CC\u0631 \u0644\u0648\u0627\u0632\u0645", img: "assets/shop-cut-bag.webp", re: null }
+  { key: "wear", label: "\u0644\u0628\u0627\u0633 \u0628\u0648\u06A9\u0633", img: "assets/shop-cut-wear.webp", re: /لباس|شورت|تیشرت|تی‌شرت|رکابی|حوله|ربدوشامبر/ },
+  { key: "other", label: "\u0633\u0627\u06CC\u0631 \u0644\u0648\u0627\u0632\u0645", img: "assets/shop-cut-shoes.webp", re: null }
 ];
 const shopCatKey = (title) => (["gloves", "wraps", "mouth", "safety", "wear"].map((k) => SHOP_CATS.find((c) => c.key === k)).find((c) => c.re.test(title || "")) || { key: "other" }).key;
 const shopDiscount = (p) => p.oldPrice > p.price ? Math.round((1 - p.price / p.oldPrice) * 100) : 0;
@@ -7263,9 +7263,9 @@ function ShopSlider({ banners, onPick }) {
   }, "aria-label": "\u0628\u0646\u0631 " + (i + 1), style: { width: at === i ? 22 : 7, height: 7, borderRadius: 4, background: at === i ? SHOP_C.red : "rgba(255,255,255,.45)", transition: "width .3s" } }))));
 }
 const CAT_BANNERS = [
-  { cat: "gloves", title: "\u062F\u0633\u062A\u06A9\u0634\u200C\u0647\u0627\u06CC \u062D\u0631\u0641\u0647\u200C\u0627\u06CC \u0628\u0648\u06A9\u0633" },
+  { cat: "gloves", title: "\u062F\u0633\u062A\u06A9\u0634\u200C\u0647\u0627\u06CC \u062D\u0631\u0641\u0647\u200C\u0627\u06CC \u0628\u0648\u06A9\u0633", art: "assets/shop-cut-redgloves.webp" },
   { cat: "wraps", title: "\u0628\u0627\u0646\u062F\u0627\u0698 \u0648 \u0645\u062D\u0627\u0641\u0638\u062A \u062F\u0633\u062A" },
-  { cat: "safety", title: "\u06A9\u0644\u0627\u0647 \u0648 \u0644\u0648\u0627\u0632\u0645 \u0627\u06CC\u0645\u0646\u06CC" },
+  { cat: "safety", title: "\u06A9\u0644\u0627\u0647 \u0648 \u0644\u0648\u0627\u0632\u0645 \u0627\u06CC\u0645\u0646\u06CC", art: "assets/shop-cut-cup.webp" },
   { cat: "wear", title: "\u0644\u0628\u0627\u0633 \u0648\u0631\u0632\u0634\u06CC \u0628\u0648\u06A9\u0633" }
 ];
 function CatArt({ cat, size }) {
@@ -7273,7 +7273,7 @@ function CatArt({ cat, size }) {
   return c.img ? /* @__PURE__ */ React.createElement("img", { src: c.img, alt: "", loading: "lazy", style: { width: size, height: size, objectFit: "contain" } }) : /* @__PURE__ */ React.createElement("span", { className: "flex items-center justify-center", style: { width: size, height: size, color: SHOP_C.gold } }, /* @__PURE__ */ React.createElement(ShopIcon, { name: "shorts", size: size * 0.75 }));
 }
 function CatBanner({ b, onPick }) {
-  return /* @__PURE__ */ React.createElement(ShopReveal, { "data-testid": "cat-banner" }, /* @__PURE__ */ React.createElement("div", { className: "relative overflow-hidden rounded-3xl flex items-center gap-3 px-4 py-3", style: { background: "linear-gradient(115deg,#3b050c 0%,#141414 55%,#202020 100%)", border: `1px solid ${SHOP_C.red}` } }, /* @__PURE__ */ React.createElement("span", { "aria-hidden": "true", style: { position: "absolute", top: -20, bottom: -20, left: "34%", width: 14, background: SHOP_C.red, opacity: 0.55, transform: "skewX(-22deg)" } }), /* @__PURE__ */ React.createElement("div", { className: "flex-1 relative" }, /* @__PURE__ */ React.createElement("div", { className: "text-sm font-black leading-7" }, b.title), /* @__PURE__ */ React.createElement("button", { onClick: () => onPick(b.cat), className: "sh-press mt-2 rounded-xl px-4 py-1.5 text-[11px] font-black", style: { ...SHOP_F, background: SHOP_C.gold, color: "#090909" } }, "\u0645\u0634\u0627\u0647\u062F\u0647\u200C\u06CC \u0645\u062D\u0635\u0648\u0644\u0627\u062A")), /* @__PURE__ */ React.createElement("div", { className: "relative shrink-0", style: { animation: "shFloat 4s ease-in-out infinite" } }, /* @__PURE__ */ React.createElement(CatArt, { cat: b.cat, size: 96 }))));
+  return /* @__PURE__ */ React.createElement(ShopReveal, { "data-testid": "cat-banner" }, /* @__PURE__ */ React.createElement("div", { className: "relative overflow-hidden rounded-3xl flex items-center gap-3 px-4 py-3", style: { background: "linear-gradient(115deg,#3b050c 0%,#141414 55%,#202020 100%)", border: `1px solid ${SHOP_C.red}` } }, /* @__PURE__ */ React.createElement("span", { "aria-hidden": "true", style: { position: "absolute", top: -20, bottom: -20, left: "34%", width: 14, background: SHOP_C.red, opacity: 0.55, transform: "skewX(-22deg)" } }), /* @__PURE__ */ React.createElement("div", { className: "flex-1 relative" }, /* @__PURE__ */ React.createElement("div", { className: "text-sm font-black leading-7" }, b.title), /* @__PURE__ */ React.createElement("button", { onClick: () => onPick(b.cat), className: "sh-press mt-2 rounded-xl px-4 py-1.5 text-[11px] font-black", style: { ...SHOP_F, background: SHOP_C.gold, color: "#090909" } }, "\u0645\u0634\u0627\u0647\u062F\u0647\u200C\u06CC \u0645\u062D\u0635\u0648\u0644\u0627\u062A")), /* @__PURE__ */ React.createElement("div", { className: "relative shrink-0", style: { animation: "shFloat 4s ease-in-out infinite" } }, b.art ? /* @__PURE__ */ React.createElement("img", { src: b.art, alt: "", loading: "lazy", style: { width: 96, height: 96, objectFit: "contain" } }) : /* @__PURE__ */ React.createElement(CatArt, { cat: b.cat, size: 96 }))));
 }
 function ShopCheckout({ lines, shopName, authToken, isGuest, onQty, onOrdered }) {
   const [note, setNote] = useState("");

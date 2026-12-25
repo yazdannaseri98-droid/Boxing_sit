@@ -7934,8 +7934,8 @@ const SHOP_CATS = [
   { key: "wraps", label: "بانداژ", img: "assets/shop-cut-wraps.webp", re: /بانداژ|باند|wrap/i },
   { key: "safety", label: "لوازم ایمنی", img: "assets/shop-cut-helmet.webp", re: /کلاه|کاپ|محافظ|ایمنی|ساق/ },
   { key: "mouth", label: "محافظ دندان", img: "assets/shop-cut-mouthguard.webp", re: /دندان|لثه/ },
-  { key: "wear", label: "لباس بوکس", img: "", re: /لباس|شورت|تیشرت|تی‌شرت|رکابی|حوله|ربدوشامبر/ },
-  { key: "other", label: "سایر لوازم", img: "assets/shop-cut-bag.webp", re: null },
+  { key: "wear", label: "لباس بوکس", img: "assets/shop-cut-wear.webp", re: /لباس|شورت|تیشرت|تی‌شرت|رکابی|حوله|ربدوشامبر/ },
+  { key: "other", label: "سایر لوازم", img: "assets/shop-cut-shoes.webp", re: null },
 ];
 const shopCatKey = (title) => (["gloves", "wraps", "mouth", "safety", "wear"].map((k) => SHOP_CATS.find((c) => c.key === k)).find((c) => c.re.test(title || "")) || { key: "other" }).key;
 const shopDiscount = (p) => (p.oldPrice > p.price ? Math.round((1 - p.price / p.oldPrice) * 100) : 0);
@@ -8084,9 +8084,9 @@ function ShopSlider({ banners, onPick }) {
 }
 
 const CAT_BANNERS = [
-  { cat: "gloves", title: "دستکش‌های حرفه‌ای بوکس" },
+  { cat: "gloves", title: "دستکش‌های حرفه‌ای بوکس", art: "assets/shop-cut-redgloves.webp" },
   { cat: "wraps", title: "بانداژ و محافظت دست" },
-  { cat: "safety", title: "کلاه و لوازم ایمنی" },
+  { cat: "safety", title: "کلاه و لوازم ایمنی", art: "assets/shop-cut-cup.webp" },
   { cat: "wear", title: "لباس ورزشی بوکس" },
 ];
 function CatArt({ cat, size }) {
@@ -8102,7 +8102,7 @@ function CatBanner({ b, onPick }) {
           <div className="text-sm font-black leading-7">{b.title}</div>
           <button onClick={() => onPick(b.cat)} className="sh-press mt-2 rounded-xl px-4 py-1.5 text-[11px] font-black" style={{ ...SHOP_F, background: SHOP_C.gold, color: "#090909" }}>مشاهده‌ی محصولات</button>
         </div>
-        <div className="relative shrink-0" style={{ animation: "shFloat 4s ease-in-out infinite" }}><CatArt cat={b.cat} size={96} /></div>
+        <div className="relative shrink-0" style={{ animation: "shFloat 4s ease-in-out infinite" }}>{b.art ? <img src={b.art} alt="" loading="lazy" style={{ width: 96, height: 96, objectFit: "contain" }} /> : <CatArt cat={b.cat} size={96} />}</div>
       </div>
     </ShopReveal>
   );
