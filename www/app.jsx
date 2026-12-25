@@ -1,4 +1,4 @@
-const { useState, useRef, useEffect, useMemo } = React;
+const { useState, useRef, useEffect, useMemo, useCallback } = React;
 
 // ---------- چندزبانه (فارسی / English / العربية / Türkçe / 中文) ----------
 // متن‌های اپ به‌صورت فارسی نوشته شدن و tr("متن فارسی") معادل زبان انتخاب‌شده رو از جدول I18N_DICT برمی‌داره
@@ -7924,6 +7924,277 @@ async function storeApi(token, method, path, body) {
 }
 
 // صفحه‌ی تمام‌قد روی صفحه‌ی فعلی
+// ================= فروشگاه یکپارچه =================
+const SHOP_C = { bg: "#090909", red: "#E50920", gold: "#D6AD55", white: "#FFFFFF", gray: "#202020" };
+const shopCard = { background: "linear-gradient(160deg,#202020,#121212)", border: "1px solid rgba(214,173,85,.22)" };
+const NEW_DAYS = 30;
+// دسته‌های ثابت صفحه‌ی اصلی؛ دسته‌ی هر فروشگاه از روی اسمش در یکی از این‌ها می‌افتد (ترتیب تطبیق مهم است)
+const SHOP_CATS = [
+  { key: "gloves", label: "دستکش بوکس", img: "assets/shop-cut-gloves.webp", re: /دستکش|glove/i },
+  { key: "wraps", label: "بانداژ", img: "assets/shop-cut-wraps.webp", re: /بانداژ|باند|wrap/i },
+  { key: "safety", label: "لوازم ایمنی", img: "assets/shop-cut-helmet.webp", re: /کلاه|کاپ|محافظ|ایمنی|ساق/ },
+  { key: "mouth", label: "محافظ دندان", img: "assets/shop-cut-mouthguard.webp", re: /دندان|لثه/ },
+  { key: "wear", label: "لباس بوکس", img: "", re: /لباس|شورت|تیشرت|تی‌شرت|رکابی|حوله|ربدوشامبر/ },
+  { key: "other", label: "سایر لوازم", img: "assets/shop-cut-bag.webp", re: null },
+];
+const shopCatKey = (title) => (["gloves", "wraps", "mouth", "safety", "wear"].map((k) => SHOP_CATS.find((c) => c.key === k)).find((c) => c.re.test(title || "")) || { key: "other" }).key;
+const shopDiscount = (p) => (p.oldPrice > p.price ? Math.round((1 - p.price / p.oldPrice) * 100) : 0);
+const shopIsNew = (p) => Date.now() - p.createdAt < NEW_DAYS * 86400000;
+
+const SHOP_ICONS = {
+  back: <path d="M9 5l7 7-7 7" />,
+  search: <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></>,
+  cart: <><path d="M3 4h2.5l2 11h10l2-8H6.5" /><circle cx="9" cy="19.5" r="1.4" /><circle cx="16.5" cy="19.5" r="1.4" /></>,
+  shield: <><path d="M12 3l8 3v5.5c0 5-3.5 8-8 9.500-4.500-1.500-8-4.500-8-9.500V6z" /><path d="M8.500 12l2.500 2.500 4.500-5" /></>,
+  home: <path d="M3.5 11L12 4l8.5 7M6 9.5V20h12V9.5" />,
+  store: <path d="M4 10v10h16V10M3 10l2-6h14l2 6zM9.5 20v-5h5v5" />,
+  heart: <path d="M12 20C5 15.500 3 12 3 8.800 3 6 5.200 4.500 7.400 4.500c2 0 3.600 1.200 4.600 2.800 1-1.600 2.600-2.800 4.600-2.800C18.800 4.500 21 6 21 8.800c0 3.200-2 6.700-9 11.200z" />,
+  user: <><circle cx="12" cy="8" r="4" /><path d="M4.500 20c1-4.200 4-5.500 7.500-5.500s6.500 1.300 7.500 5.500" /></>,
+  shorts: <path d="M5 4h14l1.5 15-6 1L12 11l-2.500 9-6-1zM5 7.500h14" />,
+};
+function ShopIcon({ name, size = 22, fill = "none" }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill={fill} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{SHOP_ICONS[name]}</svg>;
+}
+
+// سبد و علاقه‌مندی‌ها برای هر حساب روی گوشی نگه داشته می‌شوند
+function useShopBag(accountId) {
+  const [cart, setCart] = useState({});
+  const [favs, setFavs] = useState({});
+  const cartKey = accountKey(accountId || "anon", "shop-cart");
+  const favKey = accountKey(accountId || "anon", "shop-favs");
+  useEffect(() => {
+    let alive = true;
+    const load = (key, set) => AppStorage.get(key).then((v) => { try { if (alive && v) set(JSON.parse(v)); } catch {} });
+    load(cartKey, setCart); load(favKey, setFavs);
+    return () => { alive = false; };
+  }, [accountId]);
+  const change = (set, key, fn) => set((cur) => { const next = fn({ ...cur }); AppStorage.set(key, JSON.stringify(next)); return next; });
+  const setQty = useCallback((id, qty) => change(setCart, cartKey, (n) => { if (qty > 0) n[id] = Math.min(20, qty); else delete n[id]; return n; }), [accountId]);
+  const add = useCallback((id) => change(setCart, cartKey, (n) => { n[id] = Math.min(20, (n[id] || 0) + 1); return n; }), [accountId]);
+  const remove = useCallback((ids) => change(setCart, cartKey, (n) => { ids.forEach((id) => delete n[id]); return n; }), [accountId]);
+  const toggleFav = useCallback((id) => change(setFavs, favKey, (n) => { if (n[id]) delete n[id]; else n[id] = 1; return n; }), [accountId]);
+  return { cart, favs, setQty, add, remove, toggleFav };
+}
+
+const ShopCard = React.memo(function ShopCard({ p, fav, width, onOpen, onAdd, onFav, onEdit, index = 0 }) {
+  const [done, setDone] = useState(false);
+  useEffect(() => { if (!done) return undefined; const t = setTimeout(() => setDone(false), 1100); return () => clearTimeout(t); }, [done]);
+  const off = shopDiscount(p);
+  const badges = [off > 0 && [`${shopFa(off)}٪ تخفیف`, "#7B2FF2"], p.isBest && ["پرفروش", SHOP_C.red], shopIsNew(p) && ["جدید", "#178A45"]].filter(Boolean).slice(0, 2);
+  const img = p.img1 || p.img2;
+  return (
+    <div className="relative shrink-0 flex flex-col rounded-3xl overflow-hidden sh-card" style={{ ...shopCard, width, scrollSnapAlign: "start", opacity: p.active ? 1 : 0.5, animationDelay: `${Math.min(index, 5) * 0.07}s`, animationPlayState: "running" }}>
+      <button onClick={() => onOpen(p)} data-testid="product-tile" className="sh-press block w-full">
+        <div className="relative flex items-center justify-center overflow-hidden" style={{ width: "100%", aspectRatio: "1 / 1", background: "radial-gradient(circle at 50% 35%,#fff,#E9E7E3)" }}>
+          {img ? <img src={shopImg(img)} alt={p.name} loading="lazy" decoding="async" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span style={{ fontSize: 46 }}>🥊</span>}
+        </div>
+        <div data-testid="product-name" className="px-2.5 pt-2 text-center">
+          <div className="text-[13px] font-black leading-6" style={{ color: SHOP_C.white, minHeight: 48, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{p.name}</div>
+          <div className="text-[11px] truncate" style={{ color: "#A9A5AE", minHeight: 17 }}>{[p.brand, p.model].filter(Boolean).join(" • ")}</div>
+          <div className="mt-1" style={{ minHeight: 40 }}>
+            <div className="text-[13px] font-black" style={{ color: SHOP_C.gold }}>{shopFa(p.price)} تومان</div>
+            {off > 0 && <div className="text-[11px]" style={{ color: "#8D8991", textDecoration: "line-through" }}>{shopFa(p.oldPrice)}</div>}
+          </div>
+        </div>
+      </button>
+      <div className="px-2.5 pb-2.5 mt-auto">
+        <button onClick={() => { onAdd(p.id); setDone(true); }} data-testid="card-add" className="sh-press w-full flex items-center justify-center gap-1.5 rounded-xl py-2 text-[11px] font-black" style={{ ...SHOP_F, background: done ? "#178A45" : `linear-gradient(90deg,${SHOP_C.red},#A80516)`, color: "#fff" }}>{done ? "✓ اضافه شد" : <><ShopIcon name="cart" size={15} />افزودن به سبد خرید</>}</button>
+      </div>
+      <div className="absolute flex flex-col items-end gap-1" style={{ top: 8, right: 8, pointerEvents: "none" }}>{badges.map(([t, c]) => <span key={t} className="rounded-full px-2 py-0.5 text-[10px] font-black" style={{ background: c, color: "#fff" }}>{t}</span>)}</div>
+      <button onClick={() => onFav(p.id)} data-testid="fav-btn" aria-label="علاقه‌مندی" aria-pressed={fav} className="sh-press absolute flex items-center justify-center rounded-full" style={{ top: 8, left: 8, width: 32, height: 32, background: "rgba(9,9,9,.62)", color: fav ? SHOP_C.red : "#fff" }}><ShopIcon name="heart" size={17} fill={fav ? "currentColor" : "none"} /></button>
+      {onEdit && <button onClick={() => onEdit(p)} className="absolute" style={shopBtn("#090909", { top: 46, left: 8, padding: "4px 9px" })}>✎</button>}
+    </div>
+  );
+});
+
+function ShopHeader({ title, onBack, onSearch, searchOn, count, onCart, onTrust }) {
+  const icon = { width: 38, height: 38, borderRadius: 12, background: "rgba(255,255,255,.07)", color: "#fff" };
+  return (
+    <div className="shrink-0 flex items-center gap-1.5 px-3 py-2" style={{ background: "#0d0d0d", borderBottom: "1px solid rgba(214,173,85,.28)", animation: "shDrop .4s ease-out both" }}>
+      <button onClick={onBack} aria-label="بازگشت" data-testid="shop-back" className="sh-press flex items-center justify-center shrink-0" style={icon}><ShopIcon name="back" /></button>
+      <div className="flex-1 min-w-0 flex items-center justify-center gap-1.5">
+        <button onClick={onTrust} aria-label="خرید مطمئن" data-testid="shop-trust" className="shrink-0" style={{ color: SHOP_C.gold }}><ShopIcon name="shield" size={20} /></button>
+        <h1 className="text-sm font-black truncate">{title}</h1>
+      </div>
+      {onSearch && <button onClick={onSearch} aria-label="جستجو" data-testid="shop-search-btn" className="sh-press flex items-center justify-center shrink-0" style={{ ...icon, color: searchOn ? SHOP_C.red : "#fff" }}><ShopIcon name="search" /></button>}
+      <button onClick={onCart} aria-label="سبد خرید" data-testid="header-cart" className="sh-press relative flex items-center justify-center shrink-0" style={icon}>
+        <ShopIcon name="cart" />
+        {count > 0 && <span key={count} data-testid="cart-count" className="absolute rounded-full text-[10px] font-black flex items-center justify-center" style={{ top: -3, left: -3, minWidth: 18, height: 18, padding: "0 4px", background: SHOP_C.red, animation: "shBump .5s" }}>{shopFa(count)}</span>}
+      </button>
+    </div>
+  );
+}
+
+function ShopNav({ active, count, favCount, onHome, onStore, onCart, onFavs, onProfile }) {
+  const items = [["home", "خانه", "home", onHome], ["store", "فروشگاه", "store", onStore], ["cart", "سبد خرید", "cart", onCart, count], ["favs", "علاقه‌مندی‌ها", "heart", onFavs, favCount], ["profile", "پروفایل", "user", onProfile]];
+  return (
+    <nav className="shrink-0 grid grid-cols-5 gap-1 px-2 py-1.5" style={{ background: "#0d0d0d", borderTop: "1px solid rgba(214,173,85,.28)" }}>
+      {items.map(([key, label, icon, go, n]) => (
+        <button key={key} onClick={go} data-testid={"nav-" + key} aria-current={active === key ? "page" : undefined} className="sh-press relative flex flex-col items-center gap-0.5 rounded-2xl py-1.5" style={{ ...SHOP_F, color: active === key ? "#fff" : "#9C98A1", background: active === key ? "linear-gradient(180deg,rgba(229,9,32,.34),rgba(229,9,32,.08))" : "transparent", boxShadow: active === key ? "0 0 16px rgba(229,9,32,.45)" : "none" }}>
+          <ShopIcon name={icon} size={21} />
+          <span className="text-[10px] font-black whitespace-nowrap">{label}</span>
+          {n > 0 && <span className="absolute rounded-full text-[9px] font-black flex items-center justify-center" style={{ top: 0, left: "18%", minWidth: 16, height: 16, padding: "0 3px", background: SHOP_C.red, color: "#fff" }}>{shopFa(n)}</span>}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+const DEFAULT_SLIDES = [
+  { id: "d1", art: "assets/shop-cut-gloves.webp", title: "تجهیزات حرفه‌ای بوکس", subtitle: "انتخاب از فروشگاه‌های معتبر", cat: "gloves" },
+  { id: "d2", art: "assets/shop-cut-helmet.webp", title: "ایمن تمرین کن", subtitle: "کلاه و لوازم ایمنی", cat: "safety" },
+  { id: "d3", art: "assets/shop-cut-wraps.webp", title: "محافظت از دست‌ها", subtitle: "بانداژ برای هر جلسه", cat: "wraps" },
+];
+function ShopSlider({ banners, onPick }) {
+  const slides = banners.length ? banners : DEFAULT_SLIDES;
+  const ref = useRef(null);
+  const [at, setAt] = useState(0);
+  const touched = useRef(0);
+  const go = (i) => { const el = ref.current; if (el) el.scrollTo({ left: -i * el.clientWidth, behavior: "smooth" }); };
+  useEffect(() => {
+    if (slides.length < 2) return undefined;
+    const iv = setInterval(() => { const el = ref.current; if (el && Date.now() - touched.current > 5000) go((Math.round(Math.abs(el.scrollLeft) / el.clientWidth) + 1) % slides.length); }, 4500);
+    return () => clearInterval(iv);
+  }, [slides.length]);
+  return (
+    <div className="relative shrink-0">
+      <div ref={ref} data-testid="shop-slider" onTouchStart={() => { touched.current = Date.now(); }} onScroll={(e) => setAt(Math.round(Math.abs(e.target.scrollLeft) / e.target.clientWidth))} className="flex overflow-x-auto sh-noscroll" dir="rtl" style={{ scrollSnapType: "x mandatory" }}>
+        {slides.map((s) => (
+          <button key={s.id} onClick={() => s.cat && onPick(s.cat)} className="relative shrink-0 overflow-hidden text-right" style={{ width: "100%", height: 196, scrollSnapAlign: "center", background: "#120609" }}>
+            {s.img ? <img src={shopImg(s.img)} alt={s.title || "بنر فروشگاه"} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} /> : (
+              <>
+                <img src="assets/arena-bg-4.jpg" alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", filter: "brightness(.32) saturate(.7)", animation: "shKen 14s ease-in-out infinite alternate" }} />
+                <div style={{ position: "absolute", inset: 0, background: "radial-gradient(60% 80% at 22% 55%,rgba(229,9,32,.55),transparent 70%)" }} />
+                <img src={s.art} alt="" style={{ position: "absolute", left: 6, top: 20, width: "44%", height: 150, objectFit: "contain", filter: "drop-shadow(0 12px 16px rgba(0,0,0,.7))", animation: "shFloat 4s ease-in-out infinite" }} />
+              </>
+            )}
+            <div style={{ position: "absolute", inset: 0, background: s.img ? "linear-gradient(0deg,rgba(9,9,9,.85),transparent 65%)" : "linear-gradient(0deg,rgba(9,9,9,.6),transparent 50%)" }} />
+            {(s.title || s.subtitle) && (
+              <div style={{ position: "absolute", right: 16, width: s.img ? "85%" : "52%", bottom: s.img ? 28 : 52, color: "#fff" }}>
+                <div className="text-xl font-black leading-8">{s.title}</div>
+                <div className="text-xs font-bold mt-1" style={{ color: SHOP_C.gold }}>{s.subtitle}</div>
+              </div>
+            )}
+          </button>
+        ))}
+      </div>
+      {slides.length > 1 && <div className="absolute inset-x-0 flex justify-center gap-1.5" style={{ bottom: 9 }}>{slides.map((s, i) => <button key={s.id} onClick={() => { touched.current = Date.now(); go(i); }} aria-label={"بنر " + (i + 1)} style={{ width: at === i ? 22 : 7, height: 7, borderRadius: 4, background: at === i ? SHOP_C.red : "rgba(255,255,255,.45)", transition: "width .3s" }} />)}</div>}
+    </div>
+  );
+}
+
+const CAT_BANNERS = [
+  { cat: "gloves", title: "دستکش‌های حرفه‌ای بوکس" },
+  { cat: "wraps", title: "بانداژ و محافظت دست" },
+  { cat: "safety", title: "کلاه و لوازم ایمنی" },
+  { cat: "wear", title: "لباس ورزشی بوکس" },
+];
+function CatArt({ cat, size }) {
+  const c = SHOP_CATS.find((x) => x.key === cat);
+  return c.img ? <img src={c.img} alt="" loading="lazy" style={{ width: size, height: size, objectFit: "contain" }} /> : <span className="flex items-center justify-center" style={{ width: size, height: size, color: SHOP_C.gold }}><ShopIcon name="shorts" size={size * 0.75} /></span>;
+}
+function CatBanner({ b, onPick }) {
+  return (
+    <ShopReveal data-testid="cat-banner">
+      <div className="relative overflow-hidden rounded-3xl flex items-center gap-3 px-4 py-3" style={{ background: "linear-gradient(115deg,#3b050c 0%,#141414 55%,#202020 100%)", border: `1px solid ${SHOP_C.red}` }}>
+        <span aria-hidden="true" style={{ position: "absolute", top: -20, bottom: -20, left: "34%", width: 14, background: SHOP_C.red, opacity: 0.55, transform: "skewX(-22deg)" }} />
+        <div className="flex-1 relative">
+          <div className="text-sm font-black leading-7">{b.title}</div>
+          <button onClick={() => onPick(b.cat)} className="sh-press mt-2 rounded-xl px-4 py-1.5 text-[11px] font-black" style={{ ...SHOP_F, background: SHOP_C.gold, color: "#090909" }}>مشاهده‌ی محصولات</button>
+        </div>
+        <div className="relative shrink-0" style={{ animation: "shFloat 4s ease-in-out infinite" }}><CatArt cat={b.cat} size={96} /></div>
+      </div>
+    </ShopReveal>
+  );
+}
+
+// سبد خرید و «خرید فوری»: کالاهای چند فروشگاه، برای هر فروشگاه یک سفارش جدا ثبت می‌شود
+function ShopCheckout({ lines, shopName, authToken, isGuest, onQty, onOrdered }) {
+  const [note, setNote] = useState("");
+  const [addressId, setAddressId] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const total = lines.reduce((s, l) => s + l.p.price * l.qty, 0);
+  const groups = [];
+  lines.forEach((l) => { let g = groups.find((x) => x.shopId === l.p.shopId); if (!g) groups.push((g = { shopId: l.p.shopId, lines: [] })); g.lines.push(l); });
+  const submit = async () => {
+    setBusy(true); setMsg("");
+    const done = [];
+    let chatId = 0, error = "";
+    for (const g of groups) {
+      const r = await storeApi(authToken, "POST", `/shops/${g.shopId}/order`, { items: g.lines.map((l) => ({ productId: l.p.id, qty: l.qty })), note: note.trim(), addressId: addressId || undefined });
+      if (!r.ok) { error = r.error; break; }
+      chatId = r.chatId;
+      g.lines.forEach((l) => done.push(l.p.id));
+    }
+    setBusy(false);
+    if (error) setMsg(done.length ? `بخشی از سفارش ثبت شد و بقیه توی سبد موند: ${error}` : error);
+    if (done.length) onOrdered(done, error ? 0 : chatId);
+  };
+  if (!lines.length) return <><div className="text-center text-sm py-8" style={{ color: "#6B6872" }}>سبدت خالیه.</div>{msg && <div className="text-xs font-bold text-center" style={{ color: "#D91E2B" }}>{msg}</div>}</>;
+  return (
+    <>
+      {groups.map((g) => (
+        <div key={g.shopId} className="flex flex-col gap-2 shrink-0">
+          <div className="text-xs font-black" style={{ color: "#6B6872" }}>🏪 {shopName(g.shopId)}</div>
+          {g.lines.map(({ p, qty }) => (
+            <div key={p.id} data-testid="cart-line" className="flex items-center gap-3 rounded-2xl p-2" style={{ background: "#fff", border: "1px solid #E3E1DC", color: "#0B0B0D" }}>
+              {p.img1 || p.img2 ? <img src={shopImg(p.img1 || p.img2)} alt="" style={{ width: 60, height: 60, borderRadius: 12, objectFit: "cover" }} /> : <span style={{ fontSize: 36 }}>🥊</span>}
+              <div className="flex-1 min-w-0 text-xs leading-6"><div className="font-black truncate">{p.name}</div><div style={{ color: "#12914A" }}>{shopFa(p.price * qty)} تومان</div></div>
+              {onQty && <>
+                <button onClick={() => onQty(p.id, qty + 1)} data-testid="qty-plus" style={shopBtn("#0B0B0D", { padding: "5px 11px" })}>＋</button>
+                <b className="text-sm" data-testid="qty">{shopFa(qty)}</b>
+                <button onClick={() => onQty(p.id, qty - 1)} data-testid="qty-minus" aria-label={qty > 1 ? "کم کردن" : "حذف"} style={shopBtn(qty > 1 ? "#6B6872" : "#D91E2B", { padding: "5px 11px" })}>{qty > 1 ? "−" : "🗑"}</button>
+              </>}
+            </div>
+          ))}
+        </div>
+      ))}
+      <div className="flex justify-between rounded-2xl p-4 text-base font-black shrink-0" style={{ background: "#0B0B0D", color: "#fff" }}><span>مبلغ کل</span><span data-testid="checkout-total">{shopFa(total)} تومان</span></div>
+      {isGuest ? <div className="text-sm text-center leading-7">برای ثبت سفارش، اول وارد حسابت شو.</div> : (
+        <>
+          <textarea className="shrink-0" style={{ ...shopInp, minHeight: 80 }} data-testid="order-note" placeholder="پیام تو برای پشتیبانی (سایز، رنگ...)" value={note} onChange={(e) => setNote(e.target.value)} />
+          <div className="text-sm font-black">📍 آدرس ارسال</div>
+          <div className="shrink-0"><AddressBook authToken={authToken} selectedId={addressId} onPick={(a) => setAddressId(a.id)} onList={(l) => setAddressId((cur) => (l.some((a) => a.id === cur) ? cur : l[0]?.id || ""))} /></div>
+          {msg && <div className="text-xs font-bold text-center" style={{ color: "#D91E2B" }}>{msg}</div>}
+          <button onClick={submit} disabled={busy} data-testid="order-submit" className="shrink-0" style={shopBtn("#12914A", { fontSize: 15, padding: 14, opacity: busy ? 0.5 : 1 })}>{busy ? "…" : "✓ ثبت نهایی خرید"}</button>
+          <div className="text-[11px] leading-6 text-center shrink-0" style={{ color: "#6B6872" }}>سفارش برای پشتیبانی ارسال می‌شه و پرداخت و ارسال را داخل همان گفتگو هماهنگ می‌کنی.</div>
+        </>
+      )}
+    </>
+  );
+}
+
+function ShopBannerAdmin({ banners, authToken, onMarket }) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [subtitle, setSubtitle] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const apply = (r, ok) => { if (r.ok) { onMarket(r); setMsg(ok); } else setMsg(r.error); return r.ok; };
+  const upload = async (e) => {
+    const f = e.target.files?.[0]; e.target.value = "";
+    if (!f) return;
+    setBusy(true); setMsg("");
+    const fd = new FormData(); fd.append("title", title); fd.append("subtitle", subtitle); fd.append("image", await shrinkImage(f, 1400), "banner.jpg");
+    if (apply(await storeApi(authToken, "POST", "/shops/banners", fd), "بنر اضافه شد ✓")) { setTitle(""); setSubtitle(""); }
+    setBusy(false);
+  };
+  return (
+    <div className="rounded-2xl p-3 flex flex-col gap-2" style={{ background: "#fff", color: "#0B0B0D" }}>
+      <button onClick={() => setOpen(!open)} data-testid="banner-admin" className="text-sm font-black text-right">🖼 مدیریت بنرهای بالای صفحه {open ? "▲" : "▼"}</button>
+      {open && <>
+        <div className="text-[11px]" style={{ color: "#6B6872" }}>تا وقتی بنری نذاشتی، سه بنر پیش‌فرض نمایش داده می‌شه. اندازه‌ی پیشنهادی: ۱۲۰۰×۶۰۰</div>
+        {banners.map((b) => <div key={b.id} className="flex items-center gap-2 text-xs"><img src={shopImg(b.img)} alt="" style={{ width: 88, height: 44, borderRadius: 8, objectFit: "cover" }} /><span className="flex-1 truncate">{b.title}</span><button onClick={async () => { if (window.confirm("این بنر حذف بشه؟")) apply(await storeApi(authToken, "DELETE", "/shops/banners/" + b.id), "حذف شد"); }} style={shopBtn("#D91E2B", { padding: "5px 10px" })}>حذف</button></div>)}
+        <input style={shopInp} placeholder="عنوان بنر (اختیاری)" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input style={shopInp} placeholder="متن کوتاه (اختیاری)" value={subtitle} onChange={(e) => setSubtitle(e.target.value)} />
+        <label style={shopBtn("#0B0B0D", { textAlign: "center" })}>{busy ? "…" : "📷 انتخاب عکس و افزودن بنر"}<input type="file" accept="image/*" className="hidden" data-testid="banner-file" onChange={upload} /></label>
+        {msg && <div className="text-xs font-bold">{msg}</div>}
+      </>}
+    </div>
+  );
+}
+
 function ShopSheet({ title, onBack, children, z = 60, dark }) {
   return (
     <div className="absolute inset-0 flex flex-col sh-fx" dir="rtl" style={{ ...SHOP_F, zIndex: z, background: dark ? "radial-gradient(120% 70% at 50% 0%,#3a0f15 0%,#141216 55%,#0B0B0D 100%)" : "#F6F5F2", color: dark ? "#F3EEE6" : "#0B0B0D", animation: dark ? "shSlide .35s ease-out both" : undefined }}>
@@ -8053,7 +8324,7 @@ function ChatAddressBar({ authToken, isAdmin, chatId, userIdentifier, onSent }) 
   );
 }
 
-function ProductPage({ product, isAdmin, onBack, onAdd, onBuy, cartTotal, onCart }) {
+function ProductPage({ product, onBack, onAdd, onBuy, cartTotal, onCart, fav, onFav }) {
   const imgs = [product.img1, product.img2].filter(Boolean);
   const [page, setPage] = useState(0);
   const [added, setAdded] = useState(0);
@@ -8074,12 +8345,14 @@ function ProductPage({ product, isAdmin, onBack, onAdd, onBuy, cartTotal, onCart
             ))}
           </div>
         </div>
+        <button onClick={onFav} data-testid="page-fav" aria-label="علاقه‌مندی" aria-pressed={fav} className="sh-press absolute flex items-center justify-center rounded-full" style={{ top: 12, left: 12, width: 40, height: 40, background: "rgba(9,9,9,.65)", color: fav ? "#E50920" : "#fff" }}><ShopIcon name="heart" fill={fav ? "currentColor" : "none"} /></button>
         {imgs.length > 1 && <div className="relative flex justify-center gap-1.5 mt-3">{imgs.map((_, i) => <span key={i} style={{ width: page === i ? 26 : 8, height: 8, borderRadius: 4, background: page === i ? "#D91E2B" : "rgba(243,238,230,.4)", transition: "width .3s,background .3s" }} />)}</div>}
       </div>
-      <div className="relative text-center text-lg font-black leading-8 rounded-2xl px-3 py-2 shrink-0" style={{ ...glass, animation: "shIn .5s .1s both" }}>{product.name}</div>
+      <div className="relative text-center text-lg font-black leading-8 rounded-2xl px-3 py-2 shrink-0" style={{ ...glass, animation: "shIn .5s .1s both" }}>{product.name}{(product.brand || product.model) && <div className="text-xs font-bold" style={{ color: "#A9A5AE" }}>{[product.brand, product.model].filter(Boolean).join(" • ")}</div>}</div>
       <div className="relative overflow-hidden rounded-2xl p-4 text-center shrink-0" style={{ background: "linear-gradient(135deg,#0f3d26,#12914A)", animation: "shIn .5s .18s both", color: "#fff" }}>
         <div className="text-xs font-bold" style={{ opacity: 0.8 }}>قیمت</div>
         <div className="text-2xl font-black" data-testid="product-price">{shopFa(price)} تومان</div>
+        {shopDiscount(product) > 0 && <div className="text-xs mt-1"><span style={{ textDecoration: "line-through", opacity: 0.7 }}>{shopFa(product.oldPrice)}</span> <b className="rounded-full px-2 py-0.5" style={{ background: "#E50920" }}>{shopFa(shopDiscount(product))}٪ تخفیف</b></div>}
         <span aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: 60, background: "linear-gradient(90deg,transparent,rgba(255,255,255,.3),transparent)", animation: "shSweep 3.2s infinite" }} />
       </div>
       <button onClick={onBuy} data-testid="buy-now" className="sh-press relative overflow-hidden shrink-0" style={shopBtn("linear-gradient(90deg,#D91E2B,#FF4A57)", { fontSize: 15, padding: 15, animation: "shIn .5s .26s both", boxShadow: "0 10px 26px rgba(217,30,43,.45)" })}>⚡ خرید فوری<span aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: 60, background: "linear-gradient(90deg,transparent,rgba(255,255,255,.4),transparent)", animation: "shSweep 2.6s infinite" }} /></button>
@@ -8095,7 +8368,7 @@ function ProductPage({ product, isAdmin, onBack, onAdd, onBuy, cartTotal, onCart
 // فرم ادمین برای ساخت/ویرایش محصول و دو عکس آن
 function ProductEditor({ shopId, authToken, categoryId, product, onCatalog, onBack }) {
   const [id, setId] = useState(product?.id || "");
-  const [d, setD] = useState({ name: product?.name || "", price: product?.price || "", specs: product?.specs || "", active: product ? product.active : true });
+  const [d, setD] = useState({ name: product?.name || "", price: product?.price || "", specs: product?.specs || "", active: product ? product.active : true, brand: product?.brand || "", model: product?.model || "", oldPrice: product?.oldPrice || "", isBest: Boolean(product?.isBest), isPick: Boolean(product?.isPick) });
   const [imgs, setImgs] = useState([product?.img1 || "", product?.img2 || ""]);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -8125,6 +8398,11 @@ function ProductEditor({ shopId, authToken, categoryId, product, onCatalog, onBa
     <ShopSheet title={id ? "ویرایش محصول" : "محصول جدید"} onBack={onBack} z={70}>
       <input style={shopInp} data-testid="p-name" placeholder="اسم محصول" value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} />
       <input style={shopInp} data-testid="p-price" placeholder="قیمت (تومان)" inputMode="numeric" value={d.price} onChange={(e) => setD({ ...d, price: e.target.value })} />
+      <input style={shopInp} data-testid="p-old" placeholder="قیمت قبلی (فقط اگه تخفیف داره)" inputMode="numeric" value={d.oldPrice} onChange={(e) => setD({ ...d, oldPrice: e.target.value })} />
+      <input style={shopInp} data-testid="p-brand" placeholder="برند (اختیاری)" value={d.brand} onChange={(e) => setD({ ...d, brand: e.target.value })} />
+      <input style={shopInp} data-testid="p-model" placeholder="مدل (اختیاری)" value={d.model} onChange={(e) => setD({ ...d, model: e.target.value })} />
+      <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" data-testid="p-best" checked={d.isBest} onChange={(e) => setD({ ...d, isBest: e.target.checked })} /> پرفروش (فقط اگه واقعاً پرفروشه)</label>
+      <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" data-testid="p-pick" checked={d.isPick} onChange={(e) => setD({ ...d, isPick: e.target.checked })} /> پیشنهاد منتخب</label>
       <textarea style={{ ...shopInp, minHeight: 130 }} data-testid="p-specs" placeholder="مشخصات محصول: جنس، سایز، رنگ، وزن..." value={d.specs} onChange={(e) => setD({ ...d, specs: e.target.value })} />
       <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={d.active} onChange={(e) => setD({ ...d, active: e.target.checked })} /> نمایش برای کاربران</label>
       <button onClick={save} disabled={busy} data-testid="p-save" className="shrink-0" style={shopBtn("#12914A")}>{busy ? "…" : "ذخیره"}</button>
@@ -8143,148 +8421,6 @@ function ProductEditor({ shopId, authToken, categoryId, product, onCatalog, onBa
       {id && <button onClick={async () => { if (window.confirm("این محصول حذف بشه؟") && apply(await storeApi(authToken, "DELETE", `/shops/${shopId}/products/${id}`))) onBack(); }} className="shrink-0" style={shopBtn("#D91E2B")}>🗑 حذف محصول</button>}
     </ShopSheet>
   );
-}
-
-// سبد بالای صفحه + ردیف‌های افقی دسته‌ها. حالت سبد برای هر حساب و هر فروشگاه جدا روی گوشی نگه داشته می‌شه
-function useShopStore({ shop, isAdmin, authToken, accountId, edit, onOpenChat }) {
-  const [cat, setCat] = useState(null);
-  const [cart, setCart] = useState({}); // productId -> qty
-  const [view, setView] = useState(null); // {type:"product"|"cart"|"buy"|"edit", ...}
-  const [note, setNote] = useState("");
-  const [addressId, setAddressId] = useState("");
-  const [msg, setMsg] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [newCat, setNewCat] = useState("");
-  const shopId = shop?.id;
-  const cartKey = accountKey(accountId || "anon", "cart-" + shopId);
-  useBackStep(Boolean(view), () => setView(null));
-  useEffect(() => {
-    setCat(null); setCart({}); setView(null); setMsg(""); setNote(""); setAddressId("");
-    if (!shopId) return undefined;
-    let alive = true;
-    AppStorage.get(cartKey).then((v) => { try { if (alive && v) setCart(JSON.parse(v)); } catch {} });
-    storeApi(authToken, "GET", `/shops/${shopId}/catalog`).then((r) => { if (!alive) return; if (r.ok) setCat(r); else { setCat({ categories: [], products: [] }); setMsg(r.error); } });
-    return () => { alive = false; };
-  }, [shopId]);
-
-  const products = cat?.products || [];
-  const save = (next) => { setCart(next); AppStorage.set(cartKey, JSON.stringify(next)); };
-  const setQty = (id, qty) => { const next = { ...cart }; if (qty > 0) next[id] = Math.min(20, qty); else delete next[id]; save(next); };
-  // کالاهای حذف یا غیرفعال‌شده خودبه‌خود از سبد کنار می‌رن
-  const lines = Object.keys(cart).map((id) => ({ p: products.find((x) => x.id === id && x.active), qty: cart[id] })).filter((l) => l.p);
-  const total = lines.reduce((s, l) => s + l.p.price * l.qty, 0);
-  const count = lines.reduce((s, l) => s + l.qty, 0);
-  const apply = (r) => { if (r.ok) { setCat(r); setMsg(""); } else setMsg(r.error); return r.ok; };
-
-  const order = async (items, fromCart) => {
-    setBusy(true); setMsg("");
-    const r = await storeApi(authToken, "POST", `/shops/${shopId}/order`, { items, note: note.trim(), addressId: addressId || undefined });
-    setBusy(false);
-    if (!r.ok) { setMsg(r.error); return; }
-    if (fromCart) save({});
-    setNote("");
-    setView(null);
-    if (isAdmin) window.alert("سفارش آزمایشی ثبت شد و در پیام‌های پشتیبانی قرار گرفت ✓");
-    else onOpenChat(r.chatId);
-  };
-
-  const checkout = (items, fromCart, sum) => (
-    <>
-      <div className="flex justify-between rounded-2xl p-4 text-base font-black shrink-0" style={{ background: "#0B0B0D", color: "#fff" }}><span>مبلغ کل</span><span data-testid="checkout-total">{shopFa(sum)} تومان</span></div>
-      <textarea className="shrink-0" style={{ ...shopInp, minHeight: 80 }} data-testid="order-note" placeholder="پیام تو برای پشتیبانی (سایز، رنگ...)" value={note} onChange={(e) => setNote(e.target.value)} />
-      <div className="text-sm font-black">📍 آدرس ارسال</div>
-      <div className="shrink-0"><AddressBook authToken={authToken} selectedId={addressId} onPick={(a) => setAddressId(a.id)} onList={(l) => setAddressId((cur) => (l.some((a) => a.id === cur) ? cur : l[0]?.id || ""))} /></div>
-      {msg && <div className="text-xs font-bold text-center" style={{ color: "#D91E2B" }}>{msg}</div>}
-      <button onClick={() => order(items, fromCart)} disabled={busy || !items.length} data-testid="order-submit" className="shrink-0" style={shopBtn("#12914A", { fontSize: 15, padding: 14, opacity: busy || !items.length ? 0.5 : 1 })}>{busy ? "…" : "✓ ثبت نهایی خرید"}</button>
-      <div className="text-[11px] leading-6 text-center shrink-0" style={{ color: "#6B6872" }}>سفارش برای پشتیبانی ارسال می‌شه و پرداخت و ارسال را داخل همان گفتگو هماهنگ می‌کنی.</div>
-    </>
-  );
-
-  const bar = (
-    <button onClick={() => { setMsg(""); setView({ type: "cart" }); }} data-testid="cart-bar" className="shrink-0 flex items-center justify-between px-4 py-3 text-sm font-black" style={{ ...SHOP_F, background: "linear-gradient(90deg,#0B0B0D,#24121a,#0B0B0D)", color: "#fff", borderBottom: "2px solid #D91E2B", animation: "shDrop .45s ease-out both" }}>
-      <span>🛒 سبد خرید {count > 0 && <span key={count} className="inline-block rounded-full px-2 py-0.5 text-xs" style={{ background: "#D91E2B", animation: "shBump .5s" }}>{shopFa(count)}</span>}</span>
-      <span data-testid="cart-total" style={{ color: "#F5C84B" }}>{shopFa(total)} تومان</span>
-    </button>
-  );
-
-  const rows = (
-    <div className="flex flex-col gap-6">
-      {cat === null && <div className="text-center text-sm py-4">در حال بارگذاری محصولات…</div>}
-      {(cat?.categories || []).map((c) => {
-        const items = products.filter((p) => p.categoryId === c.id);
-        return (
-          <ShopReveal key={c.id} data-testid="shop-row" data-cat={c.id}>
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <h2 className="text-base font-black flex items-center gap-2 flex-1"><span style={{ width: 6, height: 22, borderRadius: 3, background: "linear-gradient(#F5C84B,#D91E2B)" }} />{c.title}<span aria-hidden="true" className="flex-1" style={{ height: 2, background: "linear-gradient(to left,#D91E2B,transparent)", transformOrigin: "right", animation: "shLine 1s .2s both" }} /></h2>
-              {isAdmin && edit && (
-                <div className="flex gap-1">
-                  <button onClick={async () => apply(await storeApi(authToken, "PUT", `/shops/${shopId}/categories/${c.id}`, { dir: -1 }))} style={shopBtn("#2c2a33", { padding: "4px 9px" })}>▲</button>
-                  <button onClick={async () => apply(await storeApi(authToken, "PUT", `/shops/${shopId}/categories/${c.id}`, { dir: 1 }))} style={shopBtn("#2c2a33", { padding: "4px 9px" })}>▼</button>
-                  <button onClick={async () => { const t = window.prompt("اسم جدید دسته", c.title); if (t) apply(await storeApi(authToken, "PUT", `/shops/${shopId}/categories/${c.id}`, { title: t })); }} style={shopBtn("#2c2a33", { padding: "4px 9px" })}>✎</button>
-                  <button onClick={async () => { if (window.confirm(`دسته‌ی «${c.title}» و همه‌ی محصولاتش حذف بشه؟`)) apply(await storeApi(authToken, "DELETE", `/shops/${shopId}/categories/${c.id}`)); }} style={shopBtn("#D91E2B", { padding: "4px 9px" })}>🗑</button>
-                </div>
-              )}
-            </div>
-            <div className="flex gap-3 overflow-x-auto pt-1 pb-3 sh-noscroll" style={{ scrollSnapType: "x mandatory" }}>
-              {items.map((p, i) => (
-                <div key={p.id} className="shrink-0 relative sh-card" style={{ width: 154, scrollSnapAlign: "start", animationDelay: `${Math.min(i, 5) * 0.09}s` }}>
-                  <button onClick={() => setView({ type: "product", id: p.id })} data-testid="product-tile" className="sh-press block w-full" style={{ opacity: p.active ? 1 : 0.5 }}>
-                    <div className="relative flex items-center justify-center overflow-hidden" style={{ width: 154, height: 154, borderRadius: 22, background: "#fff", border: "1.5px solid rgba(245,200,75,.5)", boxShadow: "0 10px 24px rgba(0,0,0,.45)" }}>
-                      {p.img1 || p.img2 ? <img src={shopImg(p.img1 || p.img2)} alt={p.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span style={{ fontSize: 44 }}>🥊</span>}
-                      <span aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: 45, background: "linear-gradient(90deg,transparent,rgba(255,255,255,.65),transparent)", animation: `shSweep 4.5s ${i * 0.35}s infinite` }} />
-                    </div>
-                    <div data-testid="product-name" className="mt-2 flex items-center justify-center text-center text-xs font-black leading-5 rounded-xl px-2 py-1.5" style={{ minHeight: 52, background: "linear-gradient(135deg,#2a1419,#17161A)", border: "1px solid rgba(217,30,43,.75)", color: "#F3EEE6" }}><span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{p.name}</span></div>
-                  </button>
-                  {isAdmin && edit && <button onClick={() => setView({ type: "edit", id: p.id, categoryId: c.id })} className="absolute" style={shopBtn("#0B0B0D", { top: 6, left: 6, padding: "4px 9px" })}>✎</button>}
-                </div>
-              ))}
-              {isAdmin && edit && <button onClick={() => setView({ type: "edit", categoryId: c.id })} data-testid="product-add" className="shrink-0 text-sm font-black" style={{ width: 154, height: 154, borderRadius: 22, border: "2px dashed #F5C84B", background: "rgba(255,255,255,.06)", color: "#F5C84B" }}>＋ محصول</button>}
-              {!items.length && !(isAdmin && edit) && <div className="flex items-center justify-center gap-2 text-xs" style={{ width: "100%", height: 74, borderRadius: 18, background: "rgba(255,255,255,.05)", border: "1px dashed rgba(243,238,230,.25)", color: "#CFC9BF" }}><span style={{ display: "inline-block", fontSize: 22, animation: "shFloat 2.4s ease-in-out infinite" }}>🥊</span>به‌زودی…</div>}
-            </div>
-          </ShopReveal>
-        );
-      })}
-      {isAdmin && edit && cat && (
-        <div className="flex gap-2">
-          <input style={shopInp} data-testid="cat-name" placeholder="اسم دسته‌ی جدید" value={newCat} onChange={(e) => setNewCat(e.target.value)} />
-          <button onClick={async () => { if (newCat.trim() && apply(await storeApi(authToken, "POST", `/shops/${shopId}/categories`, { title: newCat }))) setNewCat(""); }} data-testid="cat-add" style={shopBtn("#D91E2B", { whiteSpace: "nowrap" })}>＋ دسته</button>
-        </div>
-      )}
-      {msg && !view && <div className="text-xs font-bold text-center" style={{ color: "#D91E2B" }}>{msg}</div>}
-    </div>
-  );
-
-  const current = view?.id ? products.find((p) => p.id === view.id) : null;
-  let overlay = null;
-  if (view?.type === "product" && current) {
-    overlay = <ProductPage product={current} isAdmin={isAdmin} cartTotal={total} onCart={() => setView({ type: "cart" })} onBack={() => setView(null)} onAdd={() => setQty(current.id, (cart[current.id] || 0) + 1)} onBuy={() => { setMsg(""); setView({ type: "buy", id: current.id }); }} />;
-  } else if (view?.type === "buy" && current) {
-    overlay = (
-      <ShopSheet title="خرید فوری" onBack={() => setView({ type: "product", id: current.id })}>
-        <div className="rounded-2xl p-3 text-sm font-black" style={{ background: "#fff" }}>{current.name} × ۱</div>
-        {checkout([{ productId: current.id, qty: 1 }], false, current.price)}
-      </ShopSheet>
-    );
-  } else if (view?.type === "cart") {
-    overlay = (
-      <ShopSheet title="سبد خرید" onBack={() => setView(null)}>
-        {!lines.length && <div className="text-center text-sm py-6">سبدت خالیه.</div>}
-        {lines.map(({ p, qty }) => (
-          <div key={p.id} data-testid="cart-line" className="flex items-center gap-3 rounded-2xl p-2 shrink-0" style={{ background: "#fff", border: "1px solid #E3E1DC" }}>
-            {p.img1 || p.img2 ? <img src={shopImg(p.img1 || p.img2)} alt="" style={{ width: 60, height: 60, borderRadius: 12, objectFit: "cover" }} /> : <span style={{ fontSize: 36 }}>🥊</span>}
-            <div className="flex-1 text-xs leading-6"><div className="font-black">{p.name}</div><div style={{ color: "#12914A" }}>{shopFa(p.price * qty)} تومان</div></div>
-            <button onClick={() => setQty(p.id, qty + 1)} data-testid="qty-plus" style={shopBtn("#0B0B0D", { padding: "5px 11px" })}>＋</button>
-            <b className="text-sm">{shopFa(qty)}</b>
-            <button onClick={() => setQty(p.id, qty - 1)} data-testid="qty-minus" style={shopBtn("#6B6872", { padding: "5px 11px" })}>−</button>
-          </div>
-        ))}
-        {lines.length > 0 && checkout(lines.map((l) => ({ productId: l.p.id, qty: l.qty })), true, total)}
-      </ShopSheet>
-    );
-  } else if (view?.type === "edit") {
-    overlay = <ProductEditor shopId={shopId} authToken={authToken} categoryId={view.categoryId} product={current} onCatalog={(r) => setCat(r)} onBack={() => setView(null)} />;
-  }
-  return { bar, rows, overlay, categories: cat?.categories || [] };
 }
 
 const SHOP_CSS = "@keyframes shIn{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}@keyframes shSpin{to{transform:rotate(360deg)}}@keyframes shShine{0%{transform:translateX(-130%) skewX(-20deg)}100%{transform:translateX(260%) skewX(-20deg)}}@keyframes shFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}@keyframes shZoom{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}"
@@ -8322,7 +8458,65 @@ function useCountUp(target) {
   }, [target]);
   return v;
 }
-function ShopsScreen({ onBack, isAdmin, authToken, accountId, onSupport, onOpenChat, onEnabledChange }) {
+
+// ردیف‌های دسته‌ی صفحه‌ی یک فروشگاه (با ابزار ویرایش ادمین)
+function useShopStore({ shop, isAdmin, authToken, edit, favs, onOpen, onAdd, onFav, onEdit, onChanged }) {
+  const [cat, setCat] = useState(null);
+  const [msg, setMsg] = useState("");
+  const [newCat, setNewCat] = useState("");
+  const shopId = shop?.id;
+  const load = () => storeApi(authToken, "GET", `/shops/${shopId}/catalog`);
+  useEffect(() => {
+    setCat(null); setMsg("");
+    if (!shopId) return undefined;
+    let alive = true;
+    load().then((r) => { if (!alive) return; if (r.ok) setCat(r); else { setCat({ categories: [], products: [] }); setMsg(r.error); } });
+    return () => { alive = false; };
+  }, [shopId]);
+  const products = cat?.products || [];
+  const apply = (r) => { if (r.ok) { setCat(r); setMsg(""); onChanged(); } else setMsg(r.error); return r.ok; };
+
+  const rows = (
+    <div className="flex flex-col gap-6">
+      {cat === null && <div className="text-center text-sm py-4">در حال بارگذاری محصولات…</div>}
+      {(cat?.categories || []).map((c) => {
+        const items = products.filter((p) => p.categoryId === c.id);
+        return (
+          <ShopReveal key={c.id} data-testid="shop-row" data-cat={c.id}>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <h2 className="text-base font-black flex items-center gap-2 flex-1"><span style={{ width: 6, height: 22, borderRadius: 3, background: "linear-gradient(#F5C84B,#D91E2B)" }} />{c.title}<span aria-hidden="true" className="flex-1" style={{ height: 2, background: "linear-gradient(to left,#D91E2B,transparent)", transformOrigin: "right", animation: "shLine 1s .2s both" }} /></h2>
+              {isAdmin && edit && (
+                <div className="flex gap-1">
+                  <button onClick={async () => apply(await storeApi(authToken, "PUT", `/shops/${shopId}/categories/${c.id}`, { dir: -1 }))} style={shopBtn("#2c2a33", { padding: "4px 9px" })}>▲</button>
+                  <button onClick={async () => apply(await storeApi(authToken, "PUT", `/shops/${shopId}/categories/${c.id}`, { dir: 1 }))} style={shopBtn("#2c2a33", { padding: "4px 9px" })}>▼</button>
+                  <button onClick={async () => { const t = window.prompt("اسم جدید دسته", c.title); if (t) apply(await storeApi(authToken, "PUT", `/shops/${shopId}/categories/${c.id}`, { title: t })); }} style={shopBtn("#2c2a33", { padding: "4px 9px" })}>✎</button>
+                  <button onClick={async () => { if (window.confirm(`دسته‌ی «${c.title}» و همه‌ی محصولاتش حذف بشه؟`)) apply(await storeApi(authToken, "DELETE", `/shops/${shopId}/categories/${c.id}`)); }} style={shopBtn("#D91E2B", { padding: "4px 9px" })}>🗑</button>
+                </div>
+              )}
+            </div>
+            <div className="flex gap-3 overflow-x-auto pt-1 pb-3 sh-noscroll" style={{ scrollSnapType: "x mandatory" }}>
+              {items.map((p, i) => <ShopCard key={p.id} p={p} index={i} width={164} fav={Boolean(favs[p.id])} onOpen={onOpen} onAdd={onAdd} onFav={onFav} onEdit={isAdmin && edit ? (x) => onEdit({ categoryId: c.id, product: x }) : undefined} />)}
+              {isAdmin && edit && <button onClick={() => onEdit({ categoryId: c.id })} data-testid="product-add" className="shrink-0 text-sm font-black" style={{ width: 154, minHeight: 154, borderRadius: 22, border: "2px dashed #D6AD55", background: "rgba(255,255,255,.06)", color: "#D6AD55" }}>＋ محصول</button>}
+              {!items.length && !(isAdmin && edit) && <div className="flex items-center justify-center gap-2 text-xs" style={{ width: "100%", height: 74, borderRadius: 18, background: "rgba(255,255,255,.05)", border: "1px dashed rgba(243,238,230,.25)", color: "#CFC9BF" }}><span style={{ display: "inline-block", fontSize: 22, animation: "shFloat 2.4s ease-in-out infinite" }}>🥊</span>به‌زودی…</div>}
+            </div>
+          </ShopReveal>
+        );
+      })}
+      {isAdmin && edit && cat && (
+        <div className="flex gap-2">
+          <input style={shopInp} data-testid="cat-name" placeholder="اسم دسته‌ی جدید" value={newCat} onChange={(e) => setNewCat(e.target.value)} />
+          <button onClick={async () => { if (newCat.trim() && apply(await storeApi(authToken, "POST", `/shops/${shopId}/categories`, { title: newCat }))) setNewCat(""); }} data-testid="cat-add" style={shopBtn("#D91E2B", { whiteSpace: "nowrap" })}>＋ دسته</button>
+        </div>
+      )}
+      {msg && <div className="text-xs font-bold text-center" style={{ color: "#D91E2B" }}>{msg}</div>}
+    </div>
+  );
+
+  return { rows, categories: cat?.categories || [], setCatalog: (r) => { setCat(r); onChanged(); } };
+}
+
+
+function ShopsScreen({ onBack, onProfile, onHome, isAdmin, isGuest, authToken, accountId, onSupport, onOpenChat, onEnabledChange }) {
   const [shops, setShops] = useState(null);
   const [enabled, setEnabled] = useState(false);
   const [selId, setSelId] = useState(null);
@@ -8335,15 +8529,51 @@ function ShopsScreen({ onBack, isAdmin, authToken, accountId, onSupport, onOpenC
   const [newName, setNewName] = useState("");
   const fileRef = useRef(null), kindRef = useRef("");
   const sel = shops && shops.find((s) => s.id === selId);
-  const store = useShopStore({ shop: sel, isAdmin, authToken, accountId, edit, onOpenChat });
+  const bag = useShopBag(accountId);
+  const [mk, setMk] = useState(null);
+  const [tab, setTab] = useState("store"); // store | cart | favs
+  const [over, setOver] = useState(null); // product | buy | edit | trust
+  const [searchOn, setSearchOn] = useState(false);
+  const [q, setQ] = useState("");
+  const [cat, setCat] = useState("");
+  const [section, setSection] = useState("");
+  const [sort, setSort] = useState("");
+  const scrollRef = useRef(null);
+  const reload = () => storeApi(authToken, "GET", "/shops/market").then((r) => setMk(r.ok ? r : { products: [], categories: [], banners: [], shops: [], error: r.error }));
+  useEffect(() => { reload(); }, []);
+  const openProduct = useCallback((p) => setOver({ type: "product", p }), []);
+  const store = useShopStore({ shop: sel, isAdmin, authToken, edit, favs: bag.favs, onOpen: openProduct, onAdd: bag.add, onFav: bag.toggleFav, onEdit: (e) => setOver({ type: "edit", ...e }), onChanged: reload });
+  const all = mk?.products || [];
+  const lines = Object.keys(bag.cart).map((id) => ({ p: all.find((x) => x.id === id && x.active), qty: bag.cart[id] })).filter((l) => l.p);
+  const count = lines.reduce((n, l) => n + l.qty, 0);
+  const total = lines.reduce((n, l) => n + l.p.price * l.qty, 0);
+  const favList = all.filter((p) => bag.favs[p.id]);
+  const shopName = (id) => mk?.shops.find((x) => x.id === id)?.name || "فروشگاه";
+  const top = () => scrollRef.current && scrollRef.current.scrollTo({ top: 0 });
+  const resetFilters = () => { setQ(""); setSearchOn(false); setCat(""); setSection(""); setSort(""); };
+  const goStore = () => { setTab("store"); setSelId(null); setEdit(false); setOver(null); resetFilters(); top(); };
+  const goTab = (t) => { setOver(null); setTab(t); };
+  const pickCat = (k) => { setCat((c) => (c === k ? "" : k)); setSection(""); top(); };
+  const filtering = Boolean(searchOn || cat || section || sort);
+  useEffect(() => { top(); }, [selId]);
+  useBackStep(tab !== "store", () => setTab("store"));
+  useBackStep(filtering, resetFilters);
+  useBackStep(Boolean(over), () => setOver(null));
+  const ordered = (ids, chatId) => {
+    bag.remove(ids);
+    if (!chatId) return;
+    setOver(null); setTab("store");
+    if (isAdmin) window.alert("سفارش آزمایشی ثبت شد و در پیام‌های پشتیبانی قرار گرفت ✓");
+    else onOpenChat(chatId);
+  };
   useBackStep(light >= 0, () => setLight(-1));
   useBackStep(edit, () => setEdit(false));
   useBackStep(Boolean(sel), () => { setSelId(null); setEdit(false); });
   useEffect(() => { shopsApi(authToken, "GET", "").then((r) => { if (r?.ok) { setShops(r.shops); setEnabled(r.enabled); } else setShops([]); }); }, []);
   const F = { fontFamily: "Vazirmatn, sans-serif" };
   const abs = (u) => (u ? toAbsoluteVideoUrl(u) : "");
-  const apply = (r, okMsg) => { if (r?.ok) { if (r.shops) setShops(r.shops); if (okMsg) setMsg(okMsg); } else setMsg(r?.error || "خطا"); setBusy(""); };
-  const toggleEnabled = async () => { setBusy("on"); const r = await shopsApi(authToken, "PUT", "/settings", { enabled: !enabled }); if (r?.ok) { setEnabled(r.enabled); onEnabledChange && onEnabledChange(r.enabled); } setBusy(""); };
+  const apply = (r, okMsg) => { if (r?.ok) { if (r.shops) setShops(r.shops); if (okMsg) setMsg(okMsg); reload(); } else setMsg(r?.error || "خطا"); setBusy(""); };
+  const toggleEnabled = async () => { setBusy("on"); const r = await shopsApi(authToken, "PUT", "/settings", { enabled: !enabled }); if (r?.ok) { setEnabled(r.enabled); onEnabledChange && onEnabledChange(r.enabled); reload(); } setBusy(""); };
   const addShop = async () => { if (!newName.trim()) return; setBusy("add"); const r = await shopsApi(authToken, "POST", "", { name: newName.trim() }); apply(r); if (r?.ok) { setNewName(""); setSelId(r.shop.id); setDraft(r.shop); setEdit(true); } };
   const save = async () => { setBusy("save"); const r = await shopsApi(authToken, "PUT", "/" + sel.id, { name: draft.name, desc: draft.desc, linkLabel: draft.linkLabel, linkUrl: draft.linkUrl, active: draft.active }); apply(r, "ذخیره شد ✓"); if (r?.ok) setDraft(r.shop); };
   const pick = (kind) => { kindRef.current = kind; fileRef.current && fileRef.current.click(); };
@@ -8366,22 +8596,15 @@ function ShopsScreen({ onBack, isAdmin, authToken, accountId, onSupport, onOpenC
   const inp = { ...F, width: "100%", borderRadius: 12, border: "1px solid #D5D3CE", padding: "10px 12px", fontSize: 14, background: "#fff", color: "#0B0B0D", outline: "none" };
   const ab = { ...F, borderRadius: 10, padding: "8px 12px", fontSize: 12, fontWeight: 800, background: "#0B0B0D", color: "#fff" };
 
-  // ---------- صفحه‌ی یک فروشگاه ----------
-  if (sel) {
-    const photos = sel.photos || [];
-    const icon = /اینستا|insta/i.test(sel.linkLabel + sel.linkUrl) ? "📸" : "🌐";
-    return (
-      <div className="flex-1 relative overflow-hidden sh-fx" dir={APP_DIR} style={{ ...F, background: "radial-gradient(120% 60% at 50% 0%,#33101a 0%,#131116 50%,#0B0B0D 100%)", color: "#F3EEE6" }}>
-        <style>{SHOP_CSS}</style>
-        {hidden}
-        <div className="absolute inset-0 flex flex-col">
-        {store.bar}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden pb-10">
+  // ---------- محتوای صفحه‌ی یک فروشگاه ----------
+  const photos = sel?.photos || [];
+  const icon = sel && /اینستا|insta/i.test(sel.linkLabel + sel.linkUrl) ? "📸" : "🌐";
+  const storePage = sel && (
+    <div className="pb-8">
           <div className="relative" style={{ height: 210, overflow: "hidden", background: "linear-gradient(135deg,#D91E2B,#3a0d12)" }}>
             {sel.cover && <img src={abs(sel.cover)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", filter: "blur(5px) brightness(.55)", animation: "shKen 14s ease-in-out infinite alternate" }} />}
             <div className="absolute inset-0" style={{ background: "linear-gradient(180deg,rgba(11,11,13,0) 35%,#230d16 100%)" }} />
             {Array.from({ length: 14 }, (_, i) => <span key={i} aria-hidden="true" style={{ position: "absolute", bottom: -6, left: `${(i * 37) % 100}%`, width: 3 + (i % 3) * 2, height: 3 + (i % 3) * 2, borderRadius: "50%", background: i % 2 ? "#F5C84B" : "#FF4A57", boxShadow: "0 0 8px currentColor", opacity: 0, animation: `shEmber ${3 + (i % 5) * 0.7}s ${(i % 7) * 0.45}s ease-in infinite` }} />)}
-            <button onClick={() => { setSelId(null); setEdit(false); }} className="absolute rounded-lg px-3 py-1.5 text-sm font-bold" style={{ top: 12, right: 14, background: "#DAD6CE", color: "#0B0B0D" }}>{tr("› بازگشت")}</button>
             {isAdmin && <button onClick={() => { setDraft(sel); setEdit(!edit); setMsg(""); }} className="absolute" style={{ ...ab, top: 12, left: 14 }}>{edit ? "× بستن ویرایش" : "✎ ویرایش"}</button>}
           </div>
           <div className="relative flex flex-col items-center" style={{ marginTop: -78, animation: "shIn .6s both" }}>
@@ -8439,38 +8662,86 @@ function ShopsScreen({ onBack, isAdmin, authToken, accountId, onSupport, onOpenC
               </div>
             )}
           </div>
-        </div>
-        </div>
-        {store.overlay}
-        {light >= 0 && photos[light] && (
-          <div className="absolute inset-0 flex items-center justify-center" style={{ zIndex: 50, background: "rgba(0,0,0,.92)", animation: "shZoom .25s both" }} onClick={() => setLight(-1)}>
-            <img src={abs(photos[light].url)} alt="" style={{ maxWidth: "94%", maxHeight: "82%", borderRadius: 14, animation: "shZoom .3s both" }} />
-            <button onClick={(e) => { e.stopPropagation(); setLight((light + 1) % photos.length); }} className="absolute rounded-full" style={{ left: 10, top: "50%", width: 42, height: 42, background: "rgba(255,255,255,.2)", color: "#fff", fontSize: 22 }}>‹</button>
-            <button onClick={(e) => { e.stopPropagation(); setLight((light - 1 + photos.length) % photos.length); }} className="absolute rounded-full" style={{ right: 10, top: "50%", width: 42, height: 42, background: "rgba(255,255,255,.2)", color: "#fff", fontSize: 22 }}>›</button>
-            <div className="absolute text-xs font-bold" style={{ bottom: 22, color: "#fff" }} dir="ltr">{light + 1} / {photos.length}</div>
-          </div>
-        )}
-      </div>
-    );
+    </div>
+  );
+
+  // ---------- صفحه‌ی اصلی فروشگاه ----------
+  const card = (p, i, width) => <ShopCard key={p.id} p={p} index={i} width={width} fav={Boolean(bag.favs[p.id])} onOpen={openProduct} onAdd={bag.add} onFav={bag.toggleFav} />;
+  const grid = (list) => <div className="grid grid-cols-2 gap-3">{list.map((p, i) => card(p, i, "100%"))}</div>;
+  const catTitle = (p) => mk?.categories.find((c) => c.id === p.categoryId)?.title || "";
+  const SECTIONS = [
+    { key: "best", title: "محصولات پرفروش", list: all.filter((p) => p.isBest) },
+    { key: "new", title: "جدیدترین محصولات", list: all },
+    { key: "deal", title: "تخفیف‌های ویژه", list: all.filter((p) => shopDiscount(p) > 0) },
+    { key: "pick", title: "پیشنهادهای منتخب", list: all.filter((p) => p.isPick) },
+  ];
+  let results = [];
+  if (filtering) {
+    const norm = (v) => String(v || "").replace(/ي/g, "ی").replace(/ك/g, "ک").replace(/\u200c/g, " ").toLowerCase();
+    const needle = norm(q).trim();
+    results = (section ? SECTIONS.find((x) => x.key === section).list : all)
+      .filter((p) => (!cat || shopCatKey(catTitle(p)) === cat) && (!needle || norm([p.name, p.brand, p.model, catTitle(p), shopName(p.shopId)].join(" ")).includes(needle)));
+    if (sort) results = results.slice().sort((a, b) => (sort === "cheap" ? a.price - b.price : sort === "dear" ? b.price - a.price : b.createdAt - a.createdAt));
   }
-  // ---------- لیست فروشگاه‌ها ----------
-  return (
-    <div className="flex-1 overflow-y-auto px-5 pt-3 pb-10" dir={APP_DIR} style={{ ...F, color: "#F3EEE6" }}>
-      <style>{SHOP_CSS}</style>
-      <div className="flex items-center justify-between mb-3">
-        <button onClick={onBack} className="text-sm rounded-lg px-3 py-1.5 font-bold" style={{ color: "#0B0B0D", background: "#DAD6CE" }}>{tr("› بازگشت")}</button>
+  const sortBar = (
+    <div className="flex gap-2 overflow-x-auto sh-noscroll">
+      {[["new", "جدیدترین"], ["cheap", "ارزان‌ترین"], ["dear", "گران‌ترین"]].map(([k, t]) => <button key={k} onClick={() => setSort(sort === k ? "" : k)} data-testid={"sort-" + k} aria-pressed={sort === k} className="sh-press shrink-0 rounded-full px-3.5 py-1.5 text-[11px] font-black" style={{ ...SHOP_F, background: sort === k ? SHOP_C.gold : "rgba(255,255,255,.07)", color: sort === k ? "#090909" : "#fff" }}>{t}</button>)}
+    </div>
+  );
+  const marketPage = (
+    <div className="pb-8">
+      {!filtering && <ShopSlider banners={mk?.banners || []} onPick={pickCat} />}
+      {searchOn && (
+        <div className="px-4 pt-3"><input autoFocus data-testid="shop-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="اسم محصول، برند یا دسته…" className="w-full rounded-2xl px-4 py-3 text-sm" style={{ ...SHOP_F, background: SHOP_C.gray, color: "#fff", border: `1px solid ${SHOP_C.red}`, outline: "none" }} /></div>
+      )}
+      <div className="flex gap-2.5 overflow-x-auto sh-noscroll px-4 py-3">
+        {SHOP_CATS.map((c, i) => (
+          <button key={c.key} onClick={() => pickCat(c.key)} data-testid={"cat-" + c.key} aria-pressed={cat === c.key} className="sh-press shrink-0 flex flex-col items-center justify-center gap-1 rounded-2xl" style={{ ...SHOP_F, ...shopCard, width: 86, height: 96, border: cat === c.key ? `2px solid ${SHOP_C.red}` : shopCard.border, boxShadow: cat === c.key ? "0 0 18px rgba(229,9,32,.6)" : "none", animation: `shIn .45s ${i * 0.05}s both` }}>
+            <CatArt cat={c.key} size={52} />
+            <span className="text-[10px] font-black whitespace-nowrap" style={{ color: "#fff" }}>{c.label}</span>
+          </button>
+        ))}
       </div>
-      <div className="relative rounded-3xl p-4 mb-4 overflow-hidden" style={{ background: "linear-gradient(135deg,rgba(58,13,18,.92),rgba(23,22,26,.92))", border: "1px solid #D91E2B", animation: "shIn .5s both" }}>
-        <span aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, width: 70, background: "linear-gradient(90deg,transparent,rgba(255,255,255,.14),transparent)", animation: "shShine 4s infinite" }} />
-        <div className="flex items-center gap-3 relative"><span style={{ fontSize: 34, animation: "shFloat 3s ease-in-out infinite" }}>🏪</span><div><h1 className="text-lg font-black">فروشگاه‌های معتبر ورزشی</h1><div className="text-xs leading-6" style={{ color: "#CFC9BF" }}>فروشگاه‌های همکار آکادمی ناصری؛ تجهیزات اصل برای تمرین و مسابقه</div></div></div>
-      </div>
+      <div className="px-4 flex flex-col gap-5">
+        {isAdmin && (
+          <>
       {isAdmin && (
-        <div className="rounded-2xl p-3 mb-4 flex flex-col gap-2.5" style={{ background: "rgba(23,22,26,.92)", border: "1px dashed #F3EEE6" }}>
+        <div className="rounded-2xl p-3 flex flex-col gap-2.5" style={{ background: "rgba(23,22,26,.92)", border: "1px dashed #F3EEE6" }}>
           <div className="flex items-center justify-between"><span className="text-sm font-black">نمایش این بخش در منوی کاربران</span><button onClick={toggleEnabled} role="switch" aria-checked={enabled} data-testid="shops-toggle" style={{ width: 52, height: 30, borderRadius: 15, background: enabled ? "#12914A" : "#55535a", position: "relative", transition: "background .2s" }}><span style={{ position: "absolute", top: 3, left: enabled ? 25 : 3, width: 24, height: 24, borderRadius: 12, background: "#fff", transition: "left .2s" }} /></button></div>
           <div className="flex gap-2"><input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="اسم فروشگاه جدید" className="flex-1 rounded-xl px-3 py-2 text-sm" style={{ ...F, background: "#0B0B0D", color: "#F3EEE6", border: "1px solid #3a3840", outline: "none" }} /><button onClick={addShop} data-testid="shop-add" className="rounded-xl px-4 text-sm font-black" style={{ background: "#D91E2B", color: "#fff" }}>{busy === "add" ? "…" : "＋ افزودن"}</button></div>
           {msg && <div className="text-xs font-bold" style={{ color: "#F5C84B" }}>{msg}</div>}
         </div>
       )}
+            <ShopBannerAdmin banners={mk?.banners || []} authToken={authToken} onMarket={setMk} />
+          </>
+        )}
+        {mk === null && <div className="text-center text-sm py-8" style={{ color: "#CFC9BF" }}>در حال بارگذاری محصولات…</div>}
+        {mk?.error && !isAdmin && <div className="text-center text-sm py-4" style={{ color: "#FF6B76" }}>{mk.error}</div>}
+        {filtering ? (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2"><div className="text-sm font-black" data-testid="result-count">{shopFa(results.length)} محصول</div><button onClick={resetFilters} className="text-xs font-bold" style={{ color: SHOP_C.gold }}>× حذف فیلترها</button></div>
+            {sortBar}
+            {results.length ? grid(results) : <div className="rounded-2xl p-6 text-center text-sm" style={shopCard}>محصولی پیدا نشد.</div>}
+          </div>
+        ) : (
+          <>
+            {all.length > 0 && sortBar}
+            {mk && !all.length && <div className="rounded-3xl p-6 text-center text-sm leading-7" style={shopCard}>🥊<br />محصولات فروشگاه‌ها به‌زودی این‌جا میاد.</div>}
+            {SECTIONS.map((sec, si) => (
+              <React.Fragment key={sec.key}>
+                {sec.list.length > 0 && (
+                  <ShopReveal data-testid={"section-" + sec.key}>
+                    <div className="flex items-center justify-between gap-2 rounded-2xl px-3 py-2 mb-3" style={{ background: "linear-gradient(to left,rgba(229,9,32,.38),rgba(32,32,32,.6))", border: "1px solid rgba(229,9,32,.45)" }}>
+                      <h2 className="text-sm font-black">{sec.title}</h2>
+                      <button onClick={() => { setSection(sec.key); setSearchOn(false); setSort("new"); top(); }} className="text-[11px] font-black" style={{ color: SHOP_C.gold }}>مشاهده همه ‹</button>
+                    </div>
+                    <div className="flex gap-3 overflow-x-auto sh-noscroll pb-2" style={{ scrollSnapType: "x mandatory" }}>{sec.list.slice(0, 10).map((p, i) => card(p, i, 166))}</div>
+                  </ShopReveal>
+                )}
+                <CatBanner b={CAT_BANNERS[si]} onPick={pickCat} />
+              </React.Fragment>
+            ))}
+            <div className="text-sm font-black">🏪 فروشگاه‌های همکار</div>
       {shops === null && <div className="text-center py-10 text-sm" style={{ color: "#CFC9BF" }}>در حال بارگذاری…</div>}
       {shops && shops.length === 0 && <div className="rounded-2xl p-6 text-center text-sm leading-7" style={{ background: "rgba(23,22,26,.9)", border: "1px solid #3a3840" }}>🏪<br />به‌زودی فروشگاه‌های معتبر همکار این‌جا معرفی می‌شن.</div>}
       <div className="grid grid-cols-2 gap-3">
@@ -8493,7 +8764,71 @@ function ShopsScreen({ onBack, isAdmin, authToken, accountId, onSupport, onOpenC
         <div className="text-xs leading-6 mb-3" style={{ color: "#CFC9BF" }}>فروشگاهت رو به هزاران ورزشکار این اپ معرفی کن؛ ما هم فروشگاه تو رو تبلیغ می‌کنیم و تو هم اپ ما رو.</div>
         <button onClick={onSupport} className="rounded-xl px-5 py-2.5 text-sm font-black" style={{ background: "#D91E2B", color: "#fff" }}>درخواست همکاری</button>
       </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+
+  // ---------- قاب فروشگاه: هدر، محتوا، نوار پایین ----------
+  let overlay = null;
+  const current = over?.p ? all.find((x) => x.id === over.p.id) || over.p : null;
+  if (over?.type === "product") {
+    overlay = <ProductPage key={current.id} product={current} cartTotal={total} onCart={() => goTab("cart")} onBack={() => setOver(null)} onAdd={() => bag.add(current.id)} onBuy={() => setOver({ type: "buy", p: current })} fav={Boolean(bag.favs[current.id])} onFav={() => bag.toggleFav(current.id)} />;
+  } else if (over?.type === "buy") {
+    overlay = (
+      <ShopSheet title="خرید فوری" onBack={() => setOver({ type: "product", p: current })}>
+        <ShopCheckout lines={[{ p: current, qty: 1 }]} shopName={shopName} authToken={authToken} isGuest={isGuest} onOrdered={(ids, chatId) => ordered([], chatId)} />
+      </ShopSheet>
+    );
+  } else if (over?.type === "edit") {
+    overlay = <ProductEditor shopId={sel.id} authToken={authToken} categoryId={over.categoryId} product={over.product} onCatalog={store.setCatalog} onBack={() => setOver(null)} />;
+  } else if (over?.type === "trust") {
+    overlay = (
+      <ShopSheet title="خرید مطمئن" onBack={() => setOver(null)}>
+        <div className="rounded-2xl p-4 text-sm leading-8" style={{ background: "#fff" }}>
+          <p>• فروشگاه‌های این بخش را آکادمی ناصری اضافه می‌کند.</p>
+          <p>• مبلغ سفارش روی سرور حساب می‌شود و سفارش داخل گفتگوی پشتیبانی ثبت می‌ماند.</p>
+          <p>• پرداخت و ارسال را داخل همان گفتگو هماهنگ می‌کنی.</p>
+          <p>• مشخصات و عکس‌ها را خود فروشگاه ارائه کرده؛ قبل از پرداخت، کیفیت و اصالت کالا را بپرس.</p>
+        </div>
+      </ShopSheet>
+    );
+  }
+
+  return (
+    <div className="flex-1 flex flex-col overflow-hidden sh-fx" dir="rtl" style={{ ...F, background: SHOP_C.bg, color: "#fff" }}>
+      <style>{SHOP_CSS}</style>
       {hidden}
+      <ShopHeader
+        title={tab === "cart" ? "سبد خرید" : tab === "favs" ? "علاقه‌مندی‌ها" : sel ? sel.name : "فروشگاه‌های معتبر"}
+        onBack={() => { if (tab !== "store") setTab("store"); else if (sel) { setSelId(null); setEdit(false); } else if (filtering) resetFilters(); else onBack(); }}
+        onSearch={() => { if (tab !== "store" || sel) { goStore(); setSearchOn(true); } else { setSearchOn(!searchOn); setQ(""); top(); } }}
+        searchOn={searchOn} count={count} onCart={() => goTab("cart")} onTrust={() => setOver({ type: "trust" })}
+      />
+      <div className="flex-1 relative overflow-hidden">
+        <div ref={scrollRef} className="absolute inset-0 overflow-y-auto overflow-x-hidden" style={{ display: tab === "store" ? "block" : "none" }}>{sel ? storePage : marketPage}</div>
+        {tab === "cart" && (
+          <div className="absolute inset-0 overflow-y-auto px-4 py-4 flex flex-col gap-3" style={{ background: "#F6F5F2", color: "#0B0B0D", animation: "shIn .3s both" }}>
+            <ShopCheckout lines={lines} shopName={shopName} authToken={authToken} isGuest={isGuest} onQty={bag.setQty} onOrdered={ordered} />
+          </div>
+        )}
+        {tab === "favs" && (
+          <div className="absolute inset-0 overflow-y-auto px-4 py-4" style={{ animation: "shIn .3s both" }}>
+            {favList.length ? grid(favList) : <div className="rounded-3xl p-6 text-center text-sm leading-7" style={shopCard}>هنوز محصولی رو نشان نکردی.<br />روی ♡ محصول‌ها بزن.</div>}
+          </div>
+        )}
+        {overlay}
+      </div>
+      <ShopNav active={tab === "store" ? "store" : tab} count={count} favCount={favList.length} onHome={onHome} onStore={goStore} onCart={() => goTab("cart")} onFavs={() => goTab("favs")} onProfile={onProfile} />
+        {light >= 0 && photos[light] && (
+          <div className="absolute inset-0 flex items-center justify-center" style={{ zIndex: 50, background: "rgba(0,0,0,.92)", animation: "shZoom .25s both" }} onClick={() => setLight(-1)}>
+            <img src={abs(photos[light].url)} alt="" style={{ maxWidth: "94%", maxHeight: "82%", borderRadius: 14, animation: "shZoom .3s both" }} />
+            <button onClick={(e) => { e.stopPropagation(); setLight((light + 1) % photos.length); }} className="absolute rounded-full" style={{ left: 10, top: "50%", width: 42, height: 42, background: "rgba(255,255,255,.2)", color: "#fff", fontSize: 22 }}>‹</button>
+            <button onClick={(e) => { e.stopPropagation(); setLight((light - 1 + photos.length) % photos.length); }} className="absolute rounded-full" style={{ right: 10, top: "50%", width: 42, height: 42, background: "rgba(255,255,255,.2)", color: "#fff", fontSize: 22 }}>›</button>
+            <div className="absolute text-xs font-bold" style={{ bottom: 22, color: "#fff" }} dir="ltr">{light + 1} / {photos.length}</div>
+          </div>
+        )}
     </div>
   );
 }
@@ -17918,7 +18253,7 @@ function App() {
             />
           )}
           {step === "stats" && <StatsScreen onBack={() => setStep("home")} />}
-          {step === "shops" && <ShopsScreen isAdmin={Boolean(authUser?.isAdmin)} authToken={authToken} accountId={authUser?.identifier} onSupport={handleOpenSupport} onOpenChat={(id) => openMyChat({ id, status: "open" })} onEnabledChange={setShopsOn} onBack={() => { setStep("home"); setMenuOpen(true); }} />}
+          {step === "shops" && <ShopsScreen onHome={() => { setStep("home"); setMenuOpen(false); }} onProfile={() => { setMenuOpen(false); setStep("profile"); }} isGuest={Boolean(authUser?.isGuest)} isAdmin={Boolean(authUser?.isAdmin)} authToken={authToken} accountId={authUser?.identifier} onSupport={handleOpenSupport} onOpenChat={(id) => openMyChat({ id, status: "open" })} onEnabledChange={setShopsOn} onBack={() => { setStep("home"); setMenuOpen(true); }} />}
           {step === "addresses" && <AddressesScreen authToken={authToken} isGuest={Boolean(authUser?.isGuest)} onBack={() => { setStep("home"); setMenuOpen(true); }} />}
           {step === "info-privacy" && <PrivacyScreen authToken={authToken} onBack={() => { setStep("home"); setMenuOpen(true); }} />}
           {step === "info-about" && (
