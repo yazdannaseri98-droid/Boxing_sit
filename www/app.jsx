@@ -1282,7 +1282,7 @@ async function apiSetChapterTitle(key, title, token) {
 // ---------- پشتیبانی / تیکت ----------
 // نسخه‌ی خلاصه‌شده‌ی ربات پشتیبانی، فقط برای تست توی حالت DEMO (نسخه‌ی اصلی و کامل‌تر روی خود سرور پیاده‌سازی شده)
 const DEMO_BOT_RULES = [
-  { keywords: ["قیمت", "هزینه", "چقدر", "تومان"], answer: "اشتراک‌های دوره A: طلایی ۱,۴۹۰,۰۰۰ تومان (۱۲ ماه)، نقره‌ای ۶۹۹,۰۰۰ تومان (۶ ماه) و برنزی ۴۹۹,۰۰۰ تومان (۳ ماه). هر سه دسترسی یکسانی به سه فصل دوره A می‌دن." },
+  { keywords: ["قیمت", "هزینه", "چقدر", "تومان"], answer: "اشتراک‌ها: طلایی ۱,۴۹۰,۰۰۰ تومان (۱۲ ماه)، نقره‌ای ۶۹۹,۰۰۰ تومان (۶ ماه) و برنزی ۴۹۹,۰۰۰ تومان (۳ ماه). هر سه دسترسی یکسانی به همه‌ی فصل‌ها می‌دن." },
   { keywords: ["دستگاه", "گوشی جدید", "همزمان"], answer: "هر حساب فقط روی یک گوشی همزمان فعاله." },
   { keywords: ["دانلود ویدیو", "بازنشر"], answer: "دانلود یا بازنشر ویدیوها مجاز نیست، فقط برای استفاده‌ی شخصی داخل اپه." },
   { keywords: ["سلام", "درود"], answer: "سلام! خوش اومدی 👋 چه کمکی از دستم برمیاد؟" },
@@ -1397,13 +1397,15 @@ async function apiFetchPromoText() {
 // ---------- قیمت و متن باکس‌های اشتراک (ادمین ویرایش می‌کنه) ----------
 // متن خالی یعنی «متن پیش‌فرض اپ»؛ قیمت همون عددیه که به درگاه پرداخت (زرین‌پال/سپ) هم فرستاده می‌شه
 const DEFAULT_PLANS = {
-  // کلید silver = باکس طلایی دوره اول (۱۲ ماهه)؛ silver6 / bronze3 = باکس‌های نقره‌ای (۶ ماهه) و برنزی (۳ ماهه) دوره اول
+  // کلید silver = باکس طلایی (۱۲ ماهه)؛ silver6 / bronze3 = نقره‌ای (۶ ماهه) و برنزی (۳ ماهه)
   silver: { title: "", months: 12, price: 1490000, badge: "", description: "", buttonText: "" },
   silver6: { title: "", months: 6, price: 699000, badge: "", description: "", buttonText: "" },
   bronze3: { title: "", months: 3, price: 499000, badge: "", description: "", buttonText: "" },
-  gold: { title: "", months: 12, price: 1490000, badge: "", description: "", buttonText: "" },
+  
 };
-const PLAN_KEYS = ["silver", "silver6", "bronze3", "gold"];
+const PLAN_KEYS = ["silver", "silver6", "bronze3"];
+// یک اشتراک، همه‌ی فصل‌ها؛ «gold» فقط خریداران قدیمی «دوره دوم» هستند که همان دسترسی را دارند
+const hasSub = (plan) => plan === "silver" || plan === "gold";
 
 function mergePlans(data) {
   const out = {};
@@ -2845,8 +2847,8 @@ function BellIcon({ className, style }) {
 // وضعیت اشتراک برای نمایش در پروفایل (بدون اشتراک = برنزی، مثل صفحه‌ی اشتراک)
 const PLAN_DISPLAY = {
   none: { label: tr("برنزی"), color: "#CD7F32" },
-  silver: { label: tr("دوره اول"), color: "#E0A82E" },
-  gold: { label: tr("دوره دوم"), color: "#E8B33D" },
+  silver: { label: tr("اشتراک ویژه"), color: "#E0A82E" },
+  gold: { label: tr("اشتراک ویژه"), color: "#E0A82E" },
 };
 
 // جعبه‌ی نورانی (بک‌لایت): حاشیه‌ی رنگی + درخشش بیرونی و داخلی؛ رنگ هر جعبه جدا انتخاب می‌شه
@@ -2858,7 +2860,7 @@ const glowBox = (c, strong) => ({
 
 function ProfileScreen({ sessionsCount, badgeUnlocked, progressPercent, practiceMinutes, profileName, profileImage, onNameChange, onImageChange, nextLesson, reminder, onSetReminder, plan, planExpiresAt, accountContact, authToken, isGuest, onOpenJourney }) {
   const planInfo = PLAN_DISPLAY[plan] || PLAN_DISPLAY.none;
-  const hasPaidPlan = plan === "silver" || plan === "gold";
+  const hasPaidPlan = hasSub(plan);
   const daysLeft = hasPaidPlan && planExpiresAt ? Math.max(0, Math.ceil((planExpiresAt - Date.now()) / 86400000)) : null;
   const BOXER_LEVELS = [tr("مبتدی"), tr("متوسط"), tr("حرفه‌ای")];
   const chaptersCompleted = [badgeUnlocked?.basic, badgeUnlocked?.advanced, badgeUnlocked?.extra].filter(Boolean).length;
@@ -3245,7 +3247,7 @@ function APlusSwitch({ enabled, onToggle }) {
   return (
     <div className="rounded-xl px-3 py-2.5 mb-3 flex items-center gap-3" dir={APP_DIR} style={{ background: enabled ? "rgba(47,210,122,0.12)" : "rgba(217,30,43,0.12)", border: `1px solid ${enabled ? "rgba(47,210,122,0.55)" : "rgba(217,30,43,0.55)"}` }}>
       <span className="flex-1 text-xs font-bold leading-5" style={{ fontFamily: "Vazirmatn, sans-serif", color: enabled ? "#7CE8AE" : "#FF8A92" }}>
-        {enabled ? tr("دوره A+ برای همه‌ی کاربرا فعاله") : tr("دوره A+ مخفیه؛ فقط ادمین می‌بینه")}
+        {enabled ? tr("فصل‌های ۴ تا ۷ برای همه‌ی کاربرا نمایش داده می‌شن") : tr("فصل‌های ۴ تا ۷ مخفین؛ فقط ادمین می‌بینه")}
       </span>
       <button
         disabled={saving}
@@ -3253,7 +3255,7 @@ function APlusSwitch({ enabled, onToggle }) {
         className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-black"
         style={{ fontFamily: "Vazirmatn, sans-serif", background: enabled ? "#D91E2B" : "#2FD27A", color: enabled ? "#fff" : "#04210F", opacity: saving ? 0.6 : 1 }}
       >
-        {saving ? "..." : enabled ? tr("مخفی کردن دوره A+") : tr("فعال‌سازی دوره A+")}
+        {saving ? "..." : enabled ? tr("مخفی کردن فصل‌ها") : tr("نمایش فصل‌ها")}
       </button>
     </div>
   );
@@ -5165,7 +5167,7 @@ function DrillRun({ section, levelIdx, minutes, gap, rest, sound, meaning, audio
 const DR_SECTIONS = [
   {
     id: "guard", num: 1, color: "#4DA3FF", title: "تمرین گارد و فاصله", sub: "BACK · PEEK · PHILLY", levels: false,
-    desc: "در این بخش باید یک مرکز برای تمرینات خود در نظر بگیرید به عنوان حریف و با شنیدن کدهای مربوطه فاصله خود را با آن مرکز طبق تمرینات دوره A تنظیم کنید و باید با شنیدن کدهای تمرینی واکنش خود را هرچه سریع‌تر متناسب با کد مربوطه انجام دهید. واکنش‌های شما با کدهای زیر تعریف می‌شود:",
+    desc: "در این بخش باید یک مرکز برای تمرینات خود در نظر بگیرید به عنوان حریف و با شنیدن کدهای مربوطه فاصله خود را با آن مرکز طبق تمرینات فصل‌های اصلی تنظیم کنید و باید با شنیدن کدهای تمرینی واکنش خود را هرچه سریع‌تر متناسب با کد مربوطه انجام دهید. واکنش‌های شما با کدهای زیر تعریف می‌شود:",
     codes: ["BACK", "PEEK", "PHILLY"],
   },
   {
@@ -6702,7 +6704,7 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, accountId, onS
   // ---- صفحه‌ی تنظیمات و توضیحات یک بخش ----
   // صفحه‌ی اول «تمرینات پیشرفته»: دو گزینه
   if (view === "menu") {
-    const condOpen = isAdmin || plan === "silver"; // همون قانون دسترسی قبلی برنامه‌ی کاندیشنینگ
+    const condOpen = isAdmin || hasSub(plan); // همون قانون دسترسی قبلی برنامه‌ی کاندیشنینگ
     return (
       <div className="flex-1 overflow-y-auto px-5 pt-3 pb-10" dir={APP_DIR}>
         <div className="flex items-center justify-between mb-3">
@@ -6906,7 +6908,7 @@ function DrillsScreen({ onBack, isAdmin, authToken, isPaid, plan, accountId, onS
       <div className="rounded-2xl px-4 py-3 mb-4 flex gap-3" style={{ background: "rgba(255,196,64,0.08)", border: "1px solid rgba(255,196,64,0.55)" }}>
         <span style={{ fontSize: 22, lineHeight: "28px" }}>⚠️</span>
         <p style={{ ...F, color: "#FFD98A" }} className="text-xs leading-6 font-bold">
-          {tr("این تمرینات برای بعد از اتمام مراحل تمرین‌های ویدیویی دوره A هستند. قبل از یادگیری تمرینات، از تمرین کردن در این بخش خودداری فرمایید.")}
+          {tr("این تمرینات برای بعد از اتمام مراحل تمرین‌های ویدیویی فصل‌های اصلی هستند. قبل از یادگیری تمرینات، از تمرین کردن در این بخش خودداری فرمایید.")}
         </p>
       </div>
 
@@ -7904,8 +7906,380 @@ function shrinkImage(file, max) {
     } catch { resolve(file); }
   });
 }
+// ---------- فروشگاه: محصولات، سبد خرید، سفارش و آدرس‌ها ----------
+const SHOP_F = { fontFamily: "Vazirmatn, sans-serif" };
+const shopFa = (n) => Number(n || 0).toLocaleString("fa-IR");
+const shopImg = (u) => (u ? toAbsoluteVideoUrl(u) : "");
+const shopInp = { ...SHOP_F, width: "100%", borderRadius: 12, border: "1px solid #D5D3CE", padding: "10px 12px", fontSize: 14, background: "#fff", color: "#0B0B0D", outline: "none" };
+const shopBtn = (bg, extra) => ({ ...SHOP_F, borderRadius: 12, padding: "11px 14px", fontSize: 13, fontWeight: 900, background: bg, color: "#fff", ...extra });
+
+async function storeApi(token, method, path, body) {
+  if (DEMO_MODE || !token) return { ok: false, error: "اول وارد حسابت شو" };
+  try {
+    const isForm = typeof FormData !== "undefined" && body instanceof FormData;
+    const res = await apiFetch(`${API_BASE_URL}${path}`, { method, headers: { Authorization: `Bearer ${token}`, ...(body && !isForm ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: isForm ? body : JSON.stringify(body) } : {}) });
+    const data = await res.json().catch(() => ({}));
+    return res.ok && data.ok ? data : { ok: false, code: data.code, error: data.error || "خطا در ارتباط با سرور" };
+  } catch { return { ok: false, error: "اینترنت را بررسی کن" }; }
+}
+
+// صفحه‌ی تمام‌قد روی صفحه‌ی فعلی
+function ShopSheet({ title, onBack, children, z = 60 }) {
+  return (
+    <div className="absolute inset-0 flex flex-col" dir="rtl" style={{ ...SHOP_F, zIndex: z, background: "#F6F5F2", color: "#0B0B0D" }}>
+      <div className="shrink-0 flex items-center gap-3 px-4 py-3" style={{ background: "#fff", borderBottom: "1px solid #E3E1DC" }}>
+        <button onClick={onBack} className="rounded-lg px-3 py-1.5 text-sm font-bold" style={{ background: "#DAD6CE" }}>{tr("› بازگشت")}</button>
+        <div className="text-sm font-black">{title}</div>
+      </div>
+      <div className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-3">{children}</div>
+    </div>
+  );
+}
+
+// مدیریت «آدرس‌های من»؛ اگه onPick داده بشه، هر آدرس دکمه‌ی انتخاب هم داره
+function AddressBook({ authToken, onPick, pickLabel, selectedId, onList }) {
+  const [list, setList] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const apply = (r) => { if (r.ok) { setList(r.addresses); onList && onList(r.addresses); setMsg(""); } else { setList((l) => l || []); setMsg(r.error); } return r.ok; };
+  useEffect(() => { storeApi(authToken, "GET", "/addresses").then(apply); }, []);
+  const save = async () => {
+    setBusy(true);
+    const r = await storeApi(authToken, draft.id ? "PUT" : "POST", "/addresses" + (draft.id ? "/" + draft.id : ""), draft);
+    if (apply(r)) setDraft(null);
+    setBusy(false);
+  };
+  const field = (k, placeholder, extra) => <input style={shopInp} placeholder={placeholder} value={draft[k] || ""} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} {...extra} />;
+  return (
+    <div className="flex flex-col gap-2.5">
+      {list === null && <div className="text-center text-sm py-4">در حال بارگذاری…</div>}
+      {(list || []).map((a) => (
+        <div key={a.id} className="rounded-2xl p-3 text-sm leading-7" style={{ background: "#fff", color: "#0B0B0D", border: selectedId === a.id ? "2px solid #12914A" : "1px solid #E3E1DC" }}>
+          <div className="font-black">{a.title || "آدرس"} — {a.receiver}</div>
+          <div>{a.address}</div>
+          <div className="text-xs" style={{ color: "#6B6872" }}><span dir="ltr">{a.phone}</span>{a.postalCode && ` • کد پستی ${a.postalCode}`}</div>
+          <div className="flex gap-2 mt-2">
+            {onPick && <button onClick={() => onPick(a)} data-testid="addr-pick" style={shopBtn("#12914A")}>{selectedId === a.id ? "✓ انتخاب شد" : pickLabel || "انتخاب"}</button>}
+            <button onClick={() => { setDraft(a); setMsg(""); }} style={shopBtn("#0B0B0D")}>ویرایش</button>
+            <button onClick={async () => { if (window.confirm("این آدرس حذف بشه؟")) apply(await storeApi(authToken, "DELETE", "/addresses/" + a.id)); }} style={shopBtn("#D91E2B")}>حذف</button>
+          </div>
+        </div>
+      ))}
+      {draft ? (
+        <div className="rounded-2xl p-3 flex flex-col gap-2" style={{ background: "#fff", border: "2px solid #0B0B0D" }}>
+          {field("title", "عنوان (خانه، محل کار...)")}
+          {field("receiver", "نام و نام خانوادگی گیرنده")}
+          {field("phone", "شماره موبایل", { inputMode: "tel", dir: "ltr" })}
+          <textarea style={{ ...shopInp, minHeight: 90 }} placeholder="آدرس کامل: استان، شهر، خیابان، پلاک، واحد" value={draft.address || ""} onChange={(e) => setDraft({ ...draft, address: e.target.value })} />
+          {field("postalCode", "کد پستی (اختیاری)", { inputMode: "numeric", dir: "ltr" })}
+          <div className="flex gap-2"><button onClick={save} disabled={busy} data-testid="addr-save" style={shopBtn("#12914A", { flex: 1 })}>{busy ? "…" : "ذخیره‌ی آدرس"}</button><button onClick={() => setDraft(null)} style={shopBtn("#6B6872")}>انصراف</button></div>
+        </div>
+      ) : (
+        list && list.length < 5 && <button onClick={() => { setDraft({}); setMsg(""); }} data-testid="addr-new" style={shopBtn("#D91E2B")}>＋ ثبت آدرس جدید</button>
+      )}
+      {msg && <div className="text-xs font-bold text-center" style={{ color: "#D91E2B" }}>{msg}</div>}
+    </div>
+  );
+}
+
+function AddressesScreen({ authToken, isGuest, onBack }) {
+  return (
+    <div className="flex-1 overflow-y-auto px-5 pt-3 pb-10" dir="rtl" style={{ ...SHOP_F, color: "#F3EEE6" }}>
+      <button onClick={onBack} className="text-sm rounded-lg px-3 py-1.5 font-bold mb-3" style={{ color: "#0B0B0D", background: "#DAD6CE" }}>{tr("› بازگشت")}</button>
+      <h1 className="text-lg font-black mb-1">📍 آدرس‌های من</h1>
+      <p className="text-xs leading-6 mb-3" style={{ color: "#CFC9BF" }}>آدرس‌ها را پشتیبانی برای ارسال سفارش می‌بیند.</p>
+      {isGuest ? <div className="text-sm leading-7">برای ثبت آدرس، اول وارد حسابت شو.</div> : <AddressBook authToken={authToken} />}
+    </div>
+  );
+}
+
+// کارت سفارش داخل چت پشتیبانی
+function ChatOrderCard({ order }) {
+  return (
+    <div className="rounded-2xl p-3 flex flex-col gap-2" data-testid="order-card" style={{ ...SHOP_F, background: "#fff", color: "#0B0B0D", width: 270, maxWidth: "100%" }}>
+      <div className="text-sm font-black">🛒 سفارش از {order.shopName}</div>
+      {(order.items || []).map((it, i) => (
+        <div key={i} className="flex items-center gap-2">
+          {it.img ? <img src={shopImg(it.img)} alt="" style={{ width: 52, height: 52, borderRadius: 10, objectFit: "cover", background: "#EEE" }} /> : <div className="flex items-center justify-center" style={{ width: 52, height: 52, borderRadius: 10, background: "#EEE" }}>🥊</div>}
+          <div className="flex-1 text-xs leading-6"><div className="font-black">{it.name}</div><div style={{ color: "#6B6872" }}>{shopFa(it.qty)} × {shopFa(it.price)} تومان</div></div>
+        </div>
+      ))}
+      <div className="flex justify-between text-sm font-black pt-2" style={{ borderTop: "1px solid #E3E1DC" }}><span>مبلغ کل</span><span style={{ color: "#12914A" }}>{shopFa(order.total)} تومان</span></div>
+    </div>
+  );
+}
+
+// دکمه‌ی آدرس داخل چت: کاربر آدرسش را می‌فرستد، ادمین آدرس‌های ثبت‌شده‌ی کاربر را می‌بیند
+function ChatAddressBar({ authToken, isAdmin, chatId, userIdentifier, onSent }) {
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState(null);
+  const [msg, setMsg] = useState("");
+  useBackStep(open, () => setOpen(false));
+  if (isAdmin ? !userIdentifier : !chatId) return null;
+  const toggle = async () => {
+    const next = !open;
+    setOpen(next);
+    setMsg("");
+    if (next && isAdmin) {
+      const r = await storeApi(authToken, "GET", "/addresses/admin/" + encodeURIComponent(userIdentifier));
+      if (r.ok) setList(r.addresses); else setMsg(r.error);
+    }
+  };
+  const send = async (a) => {
+    const r = await storeApi(authToken, "POST", `/addresses/${a.id}/send`, { chatId });
+    if (!r.ok) return setMsg(r.error);
+    setOpen(false);
+    onSent(r.message);
+  };
+  return (
+    <div className="flex flex-col gap-2" style={SHOP_F}>
+      <button onClick={toggle} data-testid="chat-address" className="rounded-xl px-3 py-2 text-xs font-bold" style={{ background: "#17161A", color: "#F3EEE6", border: "1px solid #3a3840" }}>
+        {open ? "× بستن" : isAdmin ? "📍 آدرس‌های ثبت‌شده‌ی کاربر" : "📍 ارسال آدرس من"}
+      </button>
+      {open && (
+        <div className="overflow-y-auto" style={{ maxHeight: 280 }}>
+          {!isAdmin && <AddressBook authToken={authToken} onPick={send} pickLabel="ارسال در چت" />}
+          {isAdmin && list && list.length === 0 && <div className="text-xs text-center py-2" style={{ color: "#CFC9BF" }}>این کاربر آدرسی ثبت نکرده.</div>}
+          {isAdmin && (list || []).map((a) => (
+            <div key={a.id} className="rounded-xl p-3 mb-2 text-xs leading-6" style={{ background: "#fff", color: "#0B0B0D", userSelect: "text", WebkitUserSelect: "text" }}>
+              <b>{a.title || "آدرس"} — {a.receiver}</b><div>{a.address}</div><div dir="ltr">{a.phone} {a.postalCode}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {msg && <div className="text-xs text-center" style={{ color: "#FF6B76" }}>{msg}</div>}
+    </div>
+  );
+}
+
+function ProductPage({ product, isAdmin, onBack, onAdd, onBuy, cartTotal, onCart }) {
+  const imgs = [product.img1, product.img2].filter(Boolean);
+  const [page, setPage] = useState(0);
+  const [added, setAdded] = useState(false);
+  const onScroll = (e) => setPage(Math.round(Math.abs(e.target.scrollLeft) / e.target.clientWidth));
+  return (
+    <ShopSheet title={product.name} onBack={onBack}>
+      <button onClick={onCart} className="flex justify-between rounded-2xl px-4 py-3 text-sm font-black shrink-0" style={{ background: "#0B0B0D", color: "#fff" }}><span>🛒 سبد خرید</span><span data-testid="product-cart-total">{shopFa(cartTotal)} تومان</span></button>
+      <div className="shrink-0">
+        <div onScroll={onScroll} data-testid="product-gallery" className="flex overflow-x-auto" style={{ scrollSnapType: "x mandatory", borderRadius: 20, background: "#fff", border: "1px solid #E3E1DC" }}>
+          {(imgs.length ? imgs : [""]).map((u, i) => (
+            <div key={i} className="shrink-0 flex items-center justify-center" style={{ width: "100%", aspectRatio: "1 / 1", scrollSnapAlign: "center" }}>
+              {u ? <img src={shopImg(u)} alt={product.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <span style={{ fontSize: 80 }}>🥊</span>}
+            </div>
+          ))}
+        </div>
+        {imgs.length > 1 && <div className="flex justify-center gap-1.5 mt-2">{imgs.map((_, i) => <span key={i} style={{ width: 8, height: 8, borderRadius: 4, background: page === i ? "#D91E2B" : "#C9C6BF" }} />)}</div>}
+      </div>
+      <div className="rounded-2xl p-4 text-center shrink-0" style={{ background: "#fff", border: "2px solid #12914A" }}>
+        <div className="text-xs font-bold" style={{ color: "#6B6872" }}>قیمت</div>
+        <div className="text-2xl font-black" data-testid="product-price" style={{ color: "#12914A" }}>{shopFa(product.price)} تومان</div>
+      </div>
+      <button onClick={onBuy} data-testid="buy-now" className="shrink-0" style={shopBtn("#D91E2B", { fontSize: 15, padding: 14 })}>⚡ خرید فوری</button>
+      <button onClick={() => { onAdd(); setAdded(true); }} data-testid="add-cart" className="shrink-0" style={shopBtn("#0B0B0D", { fontSize: 15, padding: 14 })}>{added ? "✓ اضافه شد — یکی دیگه" : "🛒 افزودن به سبد خرید"}</button>
+      <div className="rounded-2xl p-4 shrink-0" style={{ background: "#fff", border: "1px solid #E3E1DC" }}>
+        <div className="text-sm font-black mb-2">مشخصات محصول</div>
+        <div className="text-sm leading-8" style={{ whiteSpace: "pre-wrap" }}>{product.specs || "مشخصاتی ثبت نشده."}</div>
+      </div>
+    </ShopSheet>
+  );
+}
+
+// فرم ادمین برای ساخت/ویرایش محصول و دو عکس آن
+function ProductEditor({ shopId, authToken, categoryId, product, onCatalog, onBack }) {
+  const [id, setId] = useState(product?.id || "");
+  const [d, setD] = useState({ name: product?.name || "", price: product?.price || "", specs: product?.specs || "", active: product ? product.active : true });
+  const [imgs, setImgs] = useState([product?.img1 || "", product?.img2 || ""]);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const apply = (r, pid) => {
+    if (!r.ok) { setMsg(r.error); return false; }
+    onCatalog(r);
+    const p = r.products.find((x) => x.id === pid);
+    if (p) setImgs([p.img1, p.img2]);
+    return true;
+  };
+  const save = async () => {
+    setBusy(true);
+    const r = await storeApi(authToken, id ? "PUT" : "POST", `/shops/${shopId}/products${id ? "/" + id : ""}`, { ...d, categoryId });
+    const pid = id || r.productId;
+    if (apply(r, pid)) { setId(pid); setMsg("ذخیره شد ✓"); }
+    setBusy(false);
+  };
+  const upload = async (slot, e) => {
+    const f = e.target.files?.[0]; e.target.value = "";
+    if (!f) return;
+    setBusy(true); setMsg("");
+    const fd = new FormData(); fd.append("image", await shrinkImage(f, 1200), "product.jpg");
+    if (apply(await storeApi(authToken, "POST", `/shops/${shopId}/products/${id}/image/${slot}`, fd), id)) setMsg("عکس ذخیره شد ✓");
+    setBusy(false);
+  };
+  return (
+    <ShopSheet title={id ? "ویرایش محصول" : "محصول جدید"} onBack={onBack} z={70}>
+      <input style={shopInp} data-testid="p-name" placeholder="اسم محصول" value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} />
+      <input style={shopInp} data-testid="p-price" placeholder="قیمت (تومان)" inputMode="numeric" value={d.price} onChange={(e) => setD({ ...d, price: e.target.value })} />
+      <textarea style={{ ...shopInp, minHeight: 130 }} data-testid="p-specs" placeholder="مشخصات محصول: جنس، سایز، رنگ، وزن..." value={d.specs} onChange={(e) => setD({ ...d, specs: e.target.value })} />
+      <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={d.active} onChange={(e) => setD({ ...d, active: e.target.checked })} /> نمایش برای کاربران</label>
+      <button onClick={save} disabled={busy} data-testid="p-save" className="shrink-0" style={shopBtn("#12914A")}>{busy ? "…" : "ذخیره"}</button>
+      {msg && <div className="text-xs font-bold text-center" style={{ color: msg.includes("✓") ? "#12914A" : "#D91E2B" }}>{msg}</div>}
+      {!id ? <div className="text-xs text-center" style={{ color: "#6B6872" }}>بعد از ذخیره، دو عکس محصول را اضافه کن.</div> : (
+        <div className="grid grid-cols-2 gap-3">
+          {[1, 2].map((slot) => (
+            <div key={slot} className="rounded-2xl p-2 flex flex-col gap-2" style={{ background: "#fff", border: "1px solid #E3E1DC" }}>
+              <div className="flex items-center justify-center overflow-hidden" style={{ aspectRatio: "1 / 1", borderRadius: 12, background: "#EEE" }}>{imgs[slot - 1] ? <img src={shopImg(imgs[slot - 1])} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span className="text-xs">عکس {shopFa(slot)}</span>}</div>
+              <label style={shopBtn("#0B0B0D", { textAlign: "center", padding: 8 })}>📷 انتخاب<input type="file" accept="image/*" className="hidden" data-testid={"p-img" + slot} onChange={(e) => upload(slot, e)} /></label>
+              {imgs[slot - 1] && <button onClick={async () => apply(await storeApi(authToken, "DELETE", `/shops/${shopId}/products/${id}/image/${slot}`), id)} style={shopBtn("#D91E2B", { padding: 8 })}>حذف عکس</button>}
+            </div>
+          ))}
+        </div>
+      )}
+      {id && <button onClick={async () => { if (window.confirm("این محصول حذف بشه؟") && apply(await storeApi(authToken, "DELETE", `/shops/${shopId}/products/${id}`))) onBack(); }} className="shrink-0" style={shopBtn("#D91E2B")}>🗑 حذف محصول</button>}
+    </ShopSheet>
+  );
+}
+
+// سبد بالای صفحه + ردیف‌های افقی دسته‌ها. حالت سبد برای هر حساب و هر فروشگاه جدا روی گوشی نگه داشته می‌شه
+function useShopStore({ shop, isAdmin, authToken, accountId, edit, onOpenChat }) {
+  const [cat, setCat] = useState(null);
+  const [cart, setCart] = useState({}); // productId -> qty
+  const [view, setView] = useState(null); // {type:"product"|"cart"|"buy"|"edit", ...}
+  const [note, setNote] = useState("");
+  const [addressId, setAddressId] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [newCat, setNewCat] = useState("");
+  const shopId = shop?.id;
+  const cartKey = accountKey(accountId || "anon", "cart-" + shopId);
+  useBackStep(Boolean(view), () => setView(null));
+  useEffect(() => {
+    setCat(null); setCart({}); setView(null); setMsg(""); setNote(""); setAddressId("");
+    if (!shopId) return undefined;
+    let alive = true;
+    AppStorage.get(cartKey).then((v) => { try { if (alive && v) setCart(JSON.parse(v)); } catch {} });
+    storeApi(authToken, "GET", `/shops/${shopId}/catalog`).then((r) => { if (!alive) return; if (r.ok) setCat(r); else { setCat({ categories: [], products: [] }); setMsg(r.error); } });
+    return () => { alive = false; };
+  }, [shopId]);
+
+  const products = cat?.products || [];
+  const save = (next) => { setCart(next); AppStorage.set(cartKey, JSON.stringify(next)); };
+  const setQty = (id, qty) => { const next = { ...cart }; if (qty > 0) next[id] = Math.min(20, qty); else delete next[id]; save(next); };
+  // کالاهای حذف یا غیرفعال‌شده خودبه‌خود از سبد کنار می‌رن
+  const lines = Object.keys(cart).map((id) => ({ p: products.find((x) => x.id === id && x.active), qty: cart[id] })).filter((l) => l.p);
+  const total = lines.reduce((s, l) => s + l.p.price * l.qty, 0);
+  const count = lines.reduce((s, l) => s + l.qty, 0);
+  const apply = (r) => { if (r.ok) { setCat(r); setMsg(""); } else setMsg(r.error); return r.ok; };
+
+  const order = async (items, fromCart) => {
+    setBusy(true); setMsg("");
+    const r = await storeApi(authToken, "POST", `/shops/${shopId}/order`, { items, note: note.trim(), addressId: addressId || undefined });
+    setBusy(false);
+    if (!r.ok) { setMsg(r.error); return; }
+    if (fromCart) save({});
+    setNote("");
+    setView(null);
+    if (isAdmin) window.alert("سفارش آزمایشی ثبت شد و در پیام‌های پشتیبانی قرار گرفت ✓");
+    else onOpenChat(r.chatId);
+  };
+
+  const checkout = (items, fromCart, sum) => (
+    <>
+      <div className="flex justify-between rounded-2xl p-4 text-base font-black shrink-0" style={{ background: "#0B0B0D", color: "#fff" }}><span>مبلغ کل</span><span data-testid="checkout-total">{shopFa(sum)} تومان</span></div>
+      <textarea className="shrink-0" style={{ ...shopInp, minHeight: 80 }} data-testid="order-note" placeholder="پیام تو برای پشتیبانی (سایز، رنگ...)" value={note} onChange={(e) => setNote(e.target.value)} />
+      <div className="text-sm font-black">📍 آدرس ارسال</div>
+      <div className="shrink-0"><AddressBook authToken={authToken} selectedId={addressId} onPick={(a) => setAddressId(a.id)} onList={(l) => setAddressId((cur) => (l.some((a) => a.id === cur) ? cur : l[0]?.id || ""))} /></div>
+      {msg && <div className="text-xs font-bold text-center" style={{ color: "#D91E2B" }}>{msg}</div>}
+      <button onClick={() => order(items, fromCart)} disabled={busy || !items.length} data-testid="order-submit" className="shrink-0" style={shopBtn("#12914A", { fontSize: 15, padding: 14, opacity: busy || !items.length ? 0.5 : 1 })}>{busy ? "…" : "✓ ثبت نهایی خرید"}</button>
+      <div className="text-[11px] leading-6 text-center shrink-0" style={{ color: "#6B6872" }}>سفارش برای پشتیبانی ارسال می‌شه و پرداخت و ارسال را داخل همان گفتگو هماهنگ می‌کنی.</div>
+    </>
+  );
+
+  const bar = (
+    <button onClick={() => { setMsg(""); setView({ type: "cart" }); }} data-testid="cart-bar" className="shrink-0 flex items-center justify-between px-4 py-3 text-sm font-black" style={{ ...SHOP_F, background: "#0B0B0D", color: "#fff" }}>
+      <span>🛒 سبد خرید {count > 0 && <span className="rounded-full px-2 py-0.5 text-xs" style={{ background: "#D91E2B" }}>{shopFa(count)}</span>}</span>
+      <span data-testid="cart-total">{shopFa(total)} تومان</span>
+    </button>
+  );
+
+  const rows = (
+    <div className="flex flex-col gap-5">
+      {cat === null && <div className="text-center text-sm py-4">در حال بارگذاری محصولات…</div>}
+      {(cat?.categories || []).map((c) => {
+        const items = products.filter((p) => p.categoryId === c.id);
+        return (
+          <section key={c.id} data-testid="shop-row">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <h2 className="text-base font-black">{c.title}</h2>
+              {isAdmin && edit && (
+                <div className="flex gap-1">
+                  <button onClick={async () => apply(await storeApi(authToken, "PUT", `/shops/${shopId}/categories/${c.id}`, { dir: -1 }))} style={shopBtn("#0B0B0D", { padding: "4px 9px" })}>▲</button>
+                  <button onClick={async () => apply(await storeApi(authToken, "PUT", `/shops/${shopId}/categories/${c.id}`, { dir: 1 }))} style={shopBtn("#0B0B0D", { padding: "4px 9px" })}>▼</button>
+                  <button onClick={async () => { const t = window.prompt("اسم جدید دسته", c.title); if (t) apply(await storeApi(authToken, "PUT", `/shops/${shopId}/categories/${c.id}`, { title: t })); }} style={shopBtn("#0B0B0D", { padding: "4px 9px" })}>✎</button>
+                  <button onClick={async () => { if (window.confirm(`دسته‌ی «${c.title}» و همه‌ی محصولاتش حذف بشه؟`)) apply(await storeApi(authToken, "DELETE", `/shops/${shopId}/categories/${c.id}`)); }} style={shopBtn("#D91E2B", { padding: "4px 9px" })}>🗑</button>
+                </div>
+              )}
+            </div>
+            <div className="flex gap-3 overflow-x-auto pb-2" style={{ scrollSnapType: "x mandatory" }}>
+              {items.map((p) => (
+                <div key={p.id} className="shrink-0 relative" style={{ width: 148, scrollSnapAlign: "start" }}>
+                  <button onClick={() => setView({ type: "product", id: p.id })} data-testid="product-tile" className="block w-full text-start" style={{ opacity: p.active ? 1 : 0.5 }}>
+                    <div className="flex items-center justify-center overflow-hidden" style={{ width: 148, height: 148, borderRadius: 18, background: "#fff", border: "1px solid #E3E1DC" }}>{p.img1 || p.img2 ? <img src={shopImg(p.img1 || p.img2)} alt={p.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span style={{ fontSize: 44 }}>🥊</span>}</div>
+                    <div className="text-xs font-black mt-1.5 truncate">{p.name}</div>
+                    <div className="text-xs font-bold" style={{ color: "#12914A" }}>{shopFa(p.price)} تومان</div>
+                  </button>
+                  {isAdmin && edit && <button onClick={() => setView({ type: "edit", id: p.id, categoryId: c.id })} className="absolute" style={shopBtn("#0B0B0D", { top: 6, left: 6, padding: "4px 9px" })}>✎</button>}
+                </div>
+              ))}
+              {isAdmin && edit && <button onClick={() => setView({ type: "edit", categoryId: c.id })} data-testid="product-add" className="shrink-0 text-sm font-black" style={{ width: 148, height: 148, borderRadius: 18, border: "2px dashed #0B0B0D", background: "rgba(255,255,255,.7)" }}>＋ محصول</button>}
+              {!items.length && !(isAdmin && edit) && <div className="flex items-center justify-center text-xs" style={{ width: "100%", height: 70, borderRadius: 16, background: "rgba(255,255,255,.8)", color: "#6B6872" }}>به‌زودی…</div>}
+            </div>
+          </section>
+        );
+      })}
+      {isAdmin && edit && cat && (
+        <div className="flex gap-2">
+          <input style={shopInp} data-testid="cat-name" placeholder="اسم دسته‌ی جدید" value={newCat} onChange={(e) => setNewCat(e.target.value)} />
+          <button onClick={async () => { if (newCat.trim() && apply(await storeApi(authToken, "POST", `/shops/${shopId}/categories`, { title: newCat }))) setNewCat(""); }} data-testid="cat-add" style={shopBtn("#D91E2B", { whiteSpace: "nowrap" })}>＋ دسته</button>
+        </div>
+      )}
+      {msg && !view && <div className="text-xs font-bold text-center" style={{ color: "#D91E2B" }}>{msg}</div>}
+    </div>
+  );
+
+  const current = view?.id ? products.find((p) => p.id === view.id) : null;
+  let overlay = null;
+  if (view?.type === "product" && current) {
+    overlay = <ProductPage product={current} isAdmin={isAdmin} cartTotal={total} onCart={() => setView({ type: "cart" })} onBack={() => setView(null)} onAdd={() => setQty(current.id, (cart[current.id] || 0) + 1)} onBuy={() => { setMsg(""); setView({ type: "buy", id: current.id }); }} />;
+  } else if (view?.type === "buy" && current) {
+    overlay = (
+      <ShopSheet title="خرید فوری" onBack={() => setView({ type: "product", id: current.id })}>
+        <div className="rounded-2xl p-3 text-sm font-black" style={{ background: "#fff" }}>{current.name} × ۱</div>
+        {checkout([{ productId: current.id, qty: 1 }], false, current.price)}
+      </ShopSheet>
+    );
+  } else if (view?.type === "cart") {
+    overlay = (
+      <ShopSheet title="سبد خرید" onBack={() => setView(null)}>
+        {!lines.length && <div className="text-center text-sm py-6">سبدت خالیه.</div>}
+        {lines.map(({ p, qty }) => (
+          <div key={p.id} data-testid="cart-line" className="flex items-center gap-3 rounded-2xl p-2 shrink-0" style={{ background: "#fff", border: "1px solid #E3E1DC" }}>
+            {p.img1 || p.img2 ? <img src={shopImg(p.img1 || p.img2)} alt="" style={{ width: 60, height: 60, borderRadius: 12, objectFit: "cover" }} /> : <span style={{ fontSize: 36 }}>🥊</span>}
+            <div className="flex-1 text-xs leading-6"><div className="font-black">{p.name}</div><div style={{ color: "#12914A" }}>{shopFa(p.price * qty)} تومان</div></div>
+            <button onClick={() => setQty(p.id, qty + 1)} data-testid="qty-plus" style={shopBtn("#0B0B0D", { padding: "5px 11px" })}>＋</button>
+            <b className="text-sm">{shopFa(qty)}</b>
+            <button onClick={() => setQty(p.id, qty - 1)} data-testid="qty-minus" style={shopBtn("#6B6872", { padding: "5px 11px" })}>−</button>
+          </div>
+        ))}
+        {lines.length > 0 && checkout(lines.map((l) => ({ productId: l.p.id, qty: l.qty })), true, total)}
+      </ShopSheet>
+    );
+  } else if (view?.type === "edit") {
+    overlay = <ProductEditor shopId={shopId} authToken={authToken} categoryId={view.categoryId} product={current} onCatalog={(r) => setCat(r)} onBack={() => setView(null)} />;
+  }
+  return { bar, rows, overlay };
+}
+
 const SHOP_CSS = "@keyframes shIn{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}@keyframes shSpin{to{transform:rotate(360deg)}}@keyframes shShine{0%{transform:translateX(-130%) skewX(-20deg)}100%{transform:translateX(260%) skewX(-20deg)}}@keyframes shFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}@keyframes shZoom{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}";
-function ShopsScreen({ onBack, isAdmin, authToken, onSupport, onEnabledChange }) {
+function ShopsScreen({ onBack, isAdmin, authToken, accountId, onSupport, onOpenChat, onEnabledChange }) {
   const [shops, setShops] = useState(null);
   const [enabled, setEnabled] = useState(false);
   const [selId, setSelId] = useState(null);
@@ -7918,6 +8292,7 @@ function ShopsScreen({ onBack, isAdmin, authToken, onSupport, onEnabledChange })
   const [newName, setNewName] = useState("");
   const fileRef = useRef(null), kindRef = useRef("");
   const sel = shops && shops.find((s) => s.id === selId);
+  const store = useShopStore({ shop: sel, isAdmin, authToken, accountId, edit, onOpenChat });
   useBackStep(light >= 0, () => setLight(-1));
   useBackStep(edit, () => setEdit(false));
   useBackStep(Boolean(sel), () => { setSelId(null); setEdit(false); });
@@ -7956,7 +8331,9 @@ function ShopsScreen({ onBack, isAdmin, authToken, onSupport, onEnabledChange })
       <div className="flex-1 relative overflow-hidden" dir={APP_DIR} style={{ ...F, background: "#fff url(assets/shop-bg.webp) center/cover", color: "#0B0B0D" }}>
         <style>{SHOP_CSS}</style>
         {hidden}
-        <div className="absolute inset-0 overflow-y-auto pb-10">
+        <div className="absolute inset-0 flex flex-col">
+        {store.bar}
+        <div className="flex-1 overflow-y-auto pb-10">
           <div className="relative" style={{ height: 190, overflow: "hidden", background: "linear-gradient(135deg,#D91E2B,#3a0d12)" }}>
             {sel.cover && <img src={abs(sel.cover)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", filter: "blur(14px) brightness(.8)", transform: "scale(1.2)" }} />}
             <div className="absolute inset-0" style={{ background: "linear-gradient(180deg,rgba(255,255,255,0) 40%,#fff 100%)" }} />
@@ -7975,6 +8352,7 @@ function ShopsScreen({ onBack, isAdmin, authToken, onSupport, onEnabledChange })
             <div className="flex items-center gap-1.5 mt-1 rounded-full px-3 py-1 text-[11px] font-black" style={{ background: "#E8F7EE", color: "#12914A", border: "1px solid #BDE8CC" }}>✓ فروشگاه معتبر همکار آکادمی ناصری{!sel.active && " • غیرفعال"}</div>
           </div>
           <div className="px-5 mt-5 flex flex-col gap-4">
+            {store.rows}
             {sel.desc && <div className="rounded-2xl p-4 text-sm leading-8" style={{ background: "rgba(255,255,255,.92)", border: "1px solid #E3E1DC", whiteSpace: "pre-wrap", animation: "shIn .6s .1s both" }}>{sel.desc}</div>}
             {photos.length > 0 && (
               <div style={{ animation: "shIn .6s .2s both" }}>
@@ -8012,6 +8390,8 @@ function ShopsScreen({ onBack, isAdmin, authToken, onSupport, onEnabledChange })
             )}
           </div>
         </div>
+        </div>
+        {store.overlay}
         {light >= 0 && photos[light] && (
           <div className="absolute inset-0 flex items-center justify-center" style={{ zIndex: 50, background: "rgba(0,0,0,.92)", animation: "shZoom .25s both" }} onClick={() => setLight(-1)}>
             <img src={abs(photos[light].url)} alt="" style={{ maxWidth: "94%", maxHeight: "82%", borderRadius: 14, animation: "shZoom .3s both" }} />
@@ -8210,12 +8590,12 @@ function buildAboutText(t) {
 function buildFaqItems(t) {
   return [
   {
-    q: tr("آموزش‌ها چرا توی چند فصل و دو دوره هستن؟"),
-    a: tr(`یادگیری بوکس مرحله‌به‌مرحله‌ست. «دوره A» شامل سه فصل اوله ({basic}، {advanced} و {extra}) که پایه‌ها و تکنیک‌ها رو می‌سازه. «دوره A+» شامل فصل‌های ۴ تا ۷ ({fight}، {fightb}، {partner} و {focus}) که تکنیک‌های تخصصی‌تر، کار با پارتنر و آماده‌سازی برای رینگ رو پوشش می‌ده. رعایت ترتیب فصل‌ها بهترین نتیجه رو می‌ده.`, t),
+    q: tr("آموزش‌ها چرا توی چند فصل هستن؟"),
+    a: tr(`یادگیری بوکس مرحله‌به‌مرحله‌ست. سه فصل اول ({basic}، {advanced} و {extra}) پایه‌ها و تکنیک‌ها رو می‌سازه و فصل‌های بعدی تکنیک‌های تخصصی‌تر رو پوشش می‌ده. رعایت ترتیب فصل‌ها بهترین نتیجه رو می‌ده.`, t),
   },
   {
     q: tr("چه چیزهایی رایگانه و چه چیزهایی نیاز به اشتراک داره؟"),
-    a: tr("پنج جلسه‌ی اول هر فصل رایگانه. تمرین «تاباتا» از بخش تمرینات تخصصی بوکس هم رایگانه و سه روز اول «مسیر پیشرفت من» هم بدون اشتراک بازه. بقیه‌ی جلسه‌ها و برنامه‌ها با اشتراک باز می‌شن: اشتراک دوره اول، فصل‌های دوره A و تمرینات تخصصی رو باز می‌کنه و اشتراک دوره دوم، فصل‌های دوره A+ رو. این دو اشتراک مستقل از همن."),
+    a: tr("پنج جلسه‌ی اول هر فصل رایگانه. تمرین «تاباتا» از بخش تمرینات تخصصی بوکس هم رایگانه و سه روز اول «مسیر پیشرفت من» هم بدون اشتراک بازه. بقیه‌ی جلسه‌ها و برنامه‌ها با اشتراک باز می‌شن؛ یک اشتراک همه‌ی فصل‌ها و فصل‌های آینده رو باز می‌کنه."),
   },
   {
     q: tr("باکس «ادامه تمرین» توی صفحه‌ی اصلی چی نشون می‌ده؟"),
@@ -8306,12 +8686,10 @@ function buildRulesItems(t, plans) {
   },
   {
     q: tr("اشتراک VIP چطور کار می‌کنه؟"),
-    a: tr(`با خرید اشتراک دوره اول ({silverPrice} تومان، {silverMonths} ماهه) یا دوره دوم ({goldPrice} تومان، {goldMonths} ماهه)، به فصل‌های مربوط به همون اشتراک از تاریخ خرید دسترسی پیدا می‌کنی. دوره اول فصل‌های {basic}، {advanced} و {extra} رو باز می‌کنه و دوره دوم فصل‌های {fight}، {partner} و {focus} رو؛ این دو تا مستقل از همن، پس برای دسترسی کامل باید هر دو رو جدا تهیه کنی. بعد از پایان مدت اشتراک، برای ادامه‌ی دسترسی باید تمدید کنی.`, {
+    a: tr(`با خرید اشتراک ({silverPrice} تومان، {silverMonths} ماهه) از تاریخ خرید به همه‌ی فصل‌ها، از جمله فصل‌های آینده، دسترسی پیدا می‌کنی. بعد از پایان مدت اشتراک، برای ادامه‌ی دسترسی باید تمدید کنی.`, {
       ...t,
       silverPrice: formatPrice(pl.silver.price),
-      goldPrice: formatPrice(pl.gold.price),
       silverMonths: pl.silver.months.toLocaleString(NUM_LOCALE),
-      goldMonths: pl.gold.months.toLocaleString(NUM_LOCALE),
     }),
   },
   {
@@ -8320,7 +8698,7 @@ function buildRulesItems(t, plans) {
   },
   {
     q: tr("اطلاعاتم کجا نگهداری می‌شه؟"),
-    a: tr("فقط ایمیل، وضعیت اشتراک، و دستگاه فعالت ذخیره می‌شه. اطلاعات پرداخت و کارت بانکی هیچ‌وقت روی سرور ما ذخیره نمی‌شه؛ پرداخت‌ها مستقیم و امن توسط درگاه بانکی (زرین‌پال) پردازش می‌شن."),
+    a: tr("ایمیل یا شماره، وضعیت اشتراک، دستگاه فعال و (اگه خودت ثبت کنی) آدرس و سفارش‌هات ذخیره می‌شن. اطلاعات پرداخت و کارت بانکی هیچ‌وقت روی سرور ما ذخیره نمی‌شه؛ پرداخت‌ها مستقیم و امن توسط درگاه بانکی (زرین‌پال) پردازش می‌شن."),
   },
   {
     q: tr("آیا می‌تونم ویدیوها رو دانلود یا بازنشر کنم؟"),
@@ -9119,7 +9497,7 @@ function AccordionScreen({ title, items, onBack, headerExtra }) {
 // ---------- Screen: پشتیبانی - چت (هم برای کاربر عادی، هم برای ادمین وقتی یه گفتگوی خاص رو باز می‌کنه) ----------
 const SUPPORT_BG_STYLE = { backgroundImage: "url(assets/support-bg.webp)", backgroundSize: "cover", backgroundPosition: "center", backgroundRepeat: "no-repeat" };
 
-function SupportChatScreen({ title, subtitle, messages, myRole, status, onSend, onBack, onCloseChat, onReopenChat, onNewChat, defaultMessage }) {
+function SupportChatScreen({ title, subtitle, messages, myRole, status, onSend, onBack, onCloseChat, onReopenChat, onNewChat, defaultMessage, authToken, chatId, userIdentifier, onAddressSent }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
@@ -9242,6 +9620,7 @@ function SupportChatScreen({ title, subtitle, messages, myRole, status, onSend, 
                 >
                   {tr("🤖 پاسخ خودکار")}</span>
               )}
+              {m.meta?.kind === "order" ? <ChatOrderCard order={m.meta} /> : (
               <div
                 className="rounded-2xl px-3.5 py-2.5"
                 style={{
@@ -9257,6 +9636,7 @@ function SupportChatScreen({ title, subtitle, messages, myRole, status, onSend, 
                   {m.message}
                 </p>
               </div>
+              )}
               {m.createdAt && (
                 <span
                   style={{ fontFamily: "Vazirmatn, sans-serif", color: "#9A97A0", direction: "ltr" }}
@@ -9293,6 +9673,7 @@ function SupportChatScreen({ title, subtitle, messages, myRole, status, onSend, 
         </div>
       ) : (
         <div className="px-4 py-3 flex flex-col gap-2 shrink-0" style={{ borderTop: "1px solid #2a292e" }}>
+        <ChatAddressBar authToken={authToken} isAdmin={myRole === "admin"} chatId={chatId} userIdentifier={userIdentifier} onSent={onAddressSent} />
         {defaultMessage && (
           <button
             onClick={() => setText(defaultMessage)}
@@ -9622,7 +10003,7 @@ function AdminUsersScreen({ authToken, onBack }) {
     };
   }, [authToken]);
 
-  const planLabel = { none: tr("بدون اشتراک"), silver: tr("دوره اول"), gold: tr("دوره دوم") };
+  const planLabel = { none: tr("بدون اشتراک"), silver: tr("اشتراک ویژه"), gold: tr("اشتراک ویژه") };
 
   return (
     <div className="flex-1 overflow-y-auto px-5 pt-3 pb-6" dir={APP_DIR}>
@@ -10548,7 +10929,7 @@ function ListWorkout({ program, onExit, exVideos, onComplete }) {
 }
 
 function ProgramsScreen({ onBack, isAdmin, authToken, plan, onSubscribe, initialCat, solo }) {
-  const canOpen = (c) => isAdmin || PG_FREE.includes(c.id) || plan === "silver";
+  const canOpen = (c) => isAdmin || PG_FREE.includes(c.id) || hasSub(plan);
   const initC = initialCat ? PG_DATA.find((x) => x.id === initialCat) : null;
   const [lockedCat, setLockedCat] = useState(initC && !canOpen(initC) ? initC : null);
   const [exVideos, setExVideos] = useState({});
@@ -10669,7 +11050,7 @@ function ProgramsScreen({ onBack, isAdmin, authToken, plan, onSubscribe, initial
             <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-sm font-black leading-5">{c.title}</span>
             <span style={{ fontFamily: "Vazirmatn, sans-serif", color: c.color }} className="text-[10px] font-bold">{`${c.programs.length} برنامه`}</span>
             {!canOpen(c) && <span className="absolute top-2 left-2 text-base" style={{ filter: "drop-shadow(0 0 4px #000)" }}>🔒</span>}
-            {PG_FREE.includes(c.id) && !isAdmin && plan !== "silver" && <span className="absolute top-2 left-2 rounded-full px-2 py-0.5 text-[9px] font-black" style={{ fontFamily: "Vazirmatn, sans-serif", background: "#4DA3FF", color: "#0B0B0D" }}>رایگان</span>}
+            {PG_FREE.includes(c.id) && !isAdmin && !hasSub(plan) && <span className="absolute top-2 left-2 rounded-full px-2 py-0.5 text-[9px] font-black" style={{ fontFamily: "Vazirmatn, sans-serif", background: "#4DA3FF", color: "#0B0B0D" }}>رایگان</span>}
           </button>
         ))}
       </div>
@@ -10679,7 +11060,7 @@ function ProgramsScreen({ onBack, isAdmin, authToken, plan, onSubscribe, initial
           <div className="w-full rounded-2xl p-5 text-center" dir={APP_DIR} style={{ maxWidth: 320, background: "#17161A", border: "1px solid #F3EEE6", boxShadow: "0 0 22px rgba(243,238,230,0.35)" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ fontSize: 38 }}>🔒</div>
             <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-base font-black mt-1 mb-2">{lockedCat.title}</div>
-            <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-sm leading-7 mb-4">این بخش با خرید «اشتراک دوره اول» باز می‌شه. فقط تاباتا برای همه رایگانه.</div>
+            <div style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-sm leading-7 mb-4">این بخش با خرید «اشتراک» باز می‌شه. فقط تاباتا برای همه رایگانه.</div>
             <button onClick={() => { setLockedCat(null); onSubscribe && onSubscribe(); }} className="w-full rounded-xl py-3 text-sm font-bold mb-2" style={{ fontFamily: "Vazirmatn, sans-serif", background: "linear-gradient(135deg, #8F1019, #D91E2B)", color: "#FFFFFF" }}>مشاهده اشتراک</button>
             <button onClick={() => setLockedCat(null)} className="w-full rounded-xl py-2.5 text-sm font-bold" style={{ fontFamily: "Vazirmatn, sans-serif", background: "#2a292e", color: "#F3EEE6" }}>بستن</button>
           </div>
@@ -11404,7 +11785,7 @@ function JourneyScreen({ onBack, authToken, isGuest, isAdmin, plan, accountId, o
     <div className="flex-1 overflow-y-auto px-4 pt-3 pb-8" dir={APP_DIR}>
       <div className="mb-3">{btn(onBack, "› بازگشت")}</div>
       <div style={{ ...JR_FONT, color: "#F3EEE6" }} className="text-xl font-black mb-1">مسیر پیشرفت من</div>
-      <div style={{ ...JR_FONT, color: "#F3EEE6" }} className="text-xs leading-6 mb-3">۱۰۰ روز، هفته‌به‌هفته. با کامل کردن همه‌ی بخش‌های هر روز، مربع اون روز سبز می‌شه؛ هر ۷ روز یه جلسه‌ی طلایی با مدال منتظرته.{!isPaid ? ` ${jrFa(JR_FREE_DAYS)} روز اول رایگانه و ادامه‌ی مسیر با «اشتراک دوره اول» یا «دوم» باز می‌شه.` : ""}</div>
+      <div style={{ ...JR_FONT, color: "#F3EEE6" }} className="text-xs leading-6 mb-3">۱۰۰ روز، هفته‌به‌هفته. با کامل کردن همه‌ی بخش‌های هر روز، مربع اون روز سبز می‌شه؛ هر ۷ روز یه جلسه‌ی طلایی با مدال منتظرته.{!isPaid ? ` ${jrFa(JR_FREE_DAYS)} روز اول رایگانه و ادامه‌ی مسیر با اشتراک باز می‌شه.` : ""}</div>
 
       <div className="rounded-2xl p-3 mb-3" style={{ background: "#17161A", border: "1px solid #4DA3FF88", boxShadow: "0 0 14px #4DA3FF33" }}>
         <button onClick={() => setShowSet((s) => !s)} className="w-full flex items-center justify-between gap-2 text-right">
@@ -11476,7 +11857,7 @@ function JourneyScreen({ onBack, authToken, isGuest, isAdmin, plan, accountId, o
           <div className="w-full rounded-2xl p-5 text-center" dir={APP_DIR} style={{ maxWidth: 320, background: "#17161A", border: "1px solid #E8B33D", boxShadow: "0 0 22px rgba(232,179,61,0.35)" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ fontSize: 38 }}>🔒</div>
             <div style={{ ...JR_FONT, color: "#F3EEE6" }} className="text-base font-black mt-1 mb-2">ادامه‌ی مسیر ۱۰۰ روزه</div>
-            <div style={{ ...JR_FONT, color: "#F3EEE6" }} className="text-sm leading-7 mb-4">{`${jrFa(JR_FREE_DAYS)} روز اول رایگانه. برای باز شدن بقیه‌ی روزها و جلسه‌های طلایی، «اشتراک دوره اول» یا «اشتراک دوره دوم» بخر.`}</div>
+            <div style={{ ...JR_FONT, color: "#F3EEE6" }} className="text-sm leading-7 mb-4">{`${jrFa(JR_FREE_DAYS)} روز اول رایگانه. برای باز شدن بقیه‌ی روزها و جلسه‌های طلایی، اشتراک بخر.`}</div>
             <button onClick={() => { setLockModal(false); onSubscribe && onSubscribe(); }} className="w-full rounded-xl py-3 text-sm font-bold mb-2" style={{ ...JR_FONT, background: "linear-gradient(135deg, #7A4300, #B86A00)", color: "#FFF6D8" }}>مشاهده اشتراک</button>
             <button onClick={() => setLockModal(false)} className="w-full rounded-xl py-2.5 text-sm font-bold" style={{ ...JR_FONT, background: "#2a292e", color: "#F3EEE6" }}>بستن</button>
           </div>
@@ -12523,7 +12904,6 @@ function HmShortcuts({ items }) {
 // ---------- کتابخانه‌ی آفلاین: ویدیوها در حافظه‌ی خصوصی خود اپ (در گالری و فایل‌منیجر دیده نمی‌شن) ----------
 const offFS = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.Filesystem : null);
 const offlineAvailable = () => Boolean(offFS());
-const OFF_GOLD = ["fight", "fightb", "partner", "focus"];
 const offKey = (acc) => `offlib-${acc}`;
 const offDir = (acc) => `offlib/${String(acc).replace(/[^a-zA-Z0-9]/g, "_")}`;
 function offAllowed(lib, key) {
@@ -12531,7 +12911,7 @@ function offAllowed(lib, key) {
   const now = Date.now();
   if (now < (lib.seen || 0) - 864e5) return false; // عقب کشیدن ساعت گوشی
   if (lib.planExpiresAt && now > lib.planExpiresAt) return false;
-  return OFF_GOLD.includes(key) ? lib.plan === "gold" : lib.plan === "silver" || lib.plan === "gold";
+  return hasSub(lib.plan);
 }
 
 function OfflineLibrary({ user, authToken, chapters, videos, visibility, onBack }) {
@@ -12619,7 +12999,7 @@ function OfflineLibrary({ user, authToken, chapters, videos, visibility, onBack 
   const items = Object.entries(lib?.items || {});
   const online = Boolean(user?.identifier && authToken);
   const shown = (online ? chapters : [...new Set(items.map(([, v]) => v.key))].map((key) => ({ key, title: items.find(([, v]) => v.key === key)[1].ch, items: [] })))
-    .filter((c) => !online || items.some(([, v]) => v.key === c.key) || (offAllowed({ ...(lib || {}), plan: user.plan, planExpiresAt: user.planExpiresAt, isAdmin: user.isAdmin, seen: 0 }, c.key) && (user.isAdmin || !OFF_GOLD.includes(c.key) || visibility?.[c.key]) && c.items.some((it) => videos[`${c.key}-${it.n}`])));
+    .filter((c) => !online || items.some(([, v]) => v.key === c.key) || (offAllowed({ ...(lib || {}), plan: user.plan, planExpiresAt: user.planExpiresAt, isAdmin: user.isAdmin, seen: 0 }, c.key) && (user.isAdmin || !NEW_CHAPTER_KEYS.includes(c.key) || visibility?.[c.key]) && c.items.some((it) => videos[`${c.key}-${it.n}`])));
   const btn = (bg) => ({ background: bg, color: "#fff", borderRadius: 10, padding: "7px 14px", fontSize: 12, fontWeight: 900 });
   return (
     <div data-testid="offline-lib" dir={APP_DIR} className="fixed inset-0 overflow-y-auto" style={{ zIndex: 6400, background: "#0B0B0D", color: "#F3EEE6", fontFamily: "Vazirmatn, sans-serif", padding: "calc(14px + env(safe-area-inset-top)) 16px 40px" }}>
@@ -12667,6 +13047,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
     { color: "#4DA3FF", key: "programs", label: tr("برنامه‌های تخصصی"), icon: MenuPlanIcon },
     { color: "#F3EEE6", key: "boxsci", label: tr("علوم ضروری بوکس"), icon: MenuBookIcon },
     { color: "#F5C84B", key: "shops", label: tr("فروشگاه‌های معتبر ورزشی"), icon: MenuShopIcon },
+    { color: "#F5C84B", key: "addresses", label: tr("آدرس‌های من"), icon: MenuShopIcon },
     { color: "#4DA3FF", key: "info-coach", label: tr("کمک مربی"), icon: MenuCoachIcon },
     { color: "#F3EEE6", key: "info-tips", label: tr("نکات کلیدی"), icon: MenuTipIcon },
     { color: "#D91E2B", key: "timer", label: tr("تایمر تمرین"), icon: MenuTimerIcon },
@@ -12893,7 +13274,7 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
                   <button onClick={() => window.__openOffline?.()} data-testid="offline-open" className="w-full mt-6 rounded-2xl py-3.5 text-sm font-black" style={{ fontFamily: "Vazirmatn, sans-serif", color: "#fff", background: "linear-gradient(135deg,#1E6FD9,#0F3F85)", border: "1px solid #5B9CF0" }}>⬇ {tr("دانلود کتابخانه آفلاین فصل‌ها")}</button>
                 )}
                 <div className="mt-6">
-                  <HmSectionTitle title="دوره A" sub="سه فصل اول" color="#F2CF5E" gold />
+                  <HmSectionTitle title="فصل‌های اصلی" sub="سه فصل اول" color="#F2CF5E" gold />
                   <HmRow tone="blue" auto>
                     {HM_CHAPTERS.filter((c) => !c.gated).map((c) => {
                       const { img, arr } = hmChapterData(c);
@@ -12931,13 +13312,13 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
                   <HmSectionTitle title="تمرینات تخصصی بوکس" sub="تاباتا رایگانه" color="#F2CF5E" gold />
                   <HmRow tone="red" auto>
                     {PG_DATA.filter((c) => c.id !== "boxing").map((c) => {
-                      const open = isAdmin || PG_FREE.includes(c.id) || plan === "silver";
+                      const open = isAdmin || PG_FREE.includes(c.id) || hasSub(plan);
                       return (
                         <div key={c.id} className="shrink-0 flex flex-col items-center gap-2" style={{ width: 232, scrollSnapAlign: "start" }}>
                         <button onClick={() => onOpenProgramCat?.(c.id)} className="relative w-full flex items-center justify-center active:scale-95 transition-transform" style={{ height: 276, background: "transparent", border: "none" }}>
                           {c.img ? <img src={c.img} alt="" draggable={false} style={{ height: 256, width: "92%", objectFit: "contain", filter: `drop-shadow(0 8px 16px ${c.color}66) drop-shadow(0 6px 12px rgba(0,0,0,0.55))` }} /> : <span style={{ fontSize: 140, height: 256, display: "flex", alignItems: "center" }}>{c.icon}</span>}
                           {!open && <span className="absolute top-2 left-2 text-sm">🔒</span>}
-                          {PG_FREE.includes(c.id) && !isAdmin && plan !== "silver" && <span className="absolute top-2 left-2 rounded-full px-1.5 py-0.5 text-[8px] font-black" style={{ fontFamily: "Vazirmatn, sans-serif", background: "#4DA3FF", color: "#0B0B0D" }}>رایگان</span>}
+                          {PG_FREE.includes(c.id) && !isAdmin && !hasSub(plan) && <span className="absolute top-2 left-2 rounded-full px-1.5 py-0.5 text-[8px] font-black" style={{ fontFamily: "Vazirmatn, sans-serif", background: "#4DA3FF", color: "#0B0B0D" }}>رایگان</span>}
                         </button>
                         <span style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-base font-black leading-6 text-center">{c.title}</span>
                       </div>
@@ -12945,10 +13326,10 @@ function HomeScreen({ aPlusEnabled, onToggleAPlus, onNavigate, menuOpen, setMenu
                     })}
                   </HmRow>
                 </div>
-                {(aPlusEnabled || isAdmin || plan === "gold") && (
+                {(aPlusEnabled || isAdmin) && (
                 <div className="mt-6">
                   {isAdmin && <div className="px-1"><APlusSwitch enabled={aPlusEnabled} onToggle={onToggleAPlus} /></div>}
-                  <HmSectionTitle title="دوره A+" sub="فصل‌های ۴ تا ۷" color="#F2CF5E" gold />
+                  <HmSectionTitle title="فصل‌های تخصصی" sub="فصل‌های ۴ تا ۷" color="#F2CF5E" gold />
                   <HmRow tone="blue" auto>
                     {HM_CHAPTERS.filter((c) => c.gated).map((c) => {
                       const { img, arr } = hmChapterData(c);
@@ -14968,11 +15349,9 @@ function LessonScreen({ item, videoSrc, curriculumKey, isAdmin, authToken, accou
 const FREE_LESSONS_COUNT = 5;
 
 function CurriculumScreen({ title, items, onBack, onSelect, hasVideo, plan, onLockedSelect, isCompleted, curriculumKey, isAdmin, onRename }) {
-  const isGoldChapter = ["fight", "fightb", "partner", "focus"].includes(curriculumKey);
-  // اشتراک نقره‌ای فقط سه فصل اول (basic/advanced/extra) رو باز می‌کنه؛
-  // اشتراک طلایی فقط سه فصل دوم (fight/partner/focus) رو باز می‌کنه - این دو تا از هم جدان
+  // یک اشتراک همه‌ی فصل‌ها را باز می‌کند
   // ادمین خودش همیشه به همه‌ی فصل‌ها دسترسی داره، نیازی به خرید اشتراک نداره
-  const hasAccess = isAdmin || (isGoldChapter ? plan === "gold" : plan === "silver");
+  const hasAccess = isAdmin || hasSub(plan);
   const [editingTitle, setEditingTitle] = useState(false);
   useBackStep(Boolean(editingTitle), () => setEditingTitle(false));
   const [titleDraft, setTitleDraft] = useState(title);
@@ -15494,7 +15873,7 @@ function PlanEditor({ planKey, initial, onSave, onReset, onClose }) {
     <div className="fixed inset-0 flex items-end justify-center" style={{ background: "rgba(0,0,0,0.7)", zIndex: 60 }} dir={APP_DIR}>
       <div className="w-full rounded-t-2xl px-4 pt-4 pb-6 overflow-y-auto" style={{ background: "#141317", border: "1px solid #2a292e", maxHeight: "88%", maxWidth: 480 }}>
         <h2 style={{ fontFamily: "Vazirmatn, sans-serif", color: "#F3EEE6" }} className="text-sm font-black mb-1">
-          {planKey === "silver" ? tr("ویرایش باکس طلایی دوره اول") : planKey === "silver6" ? tr("ویرایش باکس نقره‌ای دوره اول") : planKey === "bronze3" ? tr("ویرایش باکس برنزی دوره اول") : tr("ویرایش اشتراک دوره دوم")}
+          {planKey === "silver" ? tr("ویرایش باکس طلایی") : planKey === "silver6" ? tr("ویرایش باکس نقره‌ای") : tr("ویرایش باکس برنزی")}
         </h2>
         <p style={{ fontFamily: "Vazirmatn, sans-serif", color: "#E8B33D" }} className="text-[11px] leading-5 mb-4">
           {tr("قیمت جدید همون لحظه برای خرید از درگاه پرداخت (زرین‌پال) هم اعمال می‌شه. فیلدهای متنی خالی = متن پیش‌فرض اپ (به زبان کاربر).")}
@@ -15698,11 +16077,7 @@ function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, 
   useBackStep(Boolean(editingPlan), () => setEditingPlan(null));
   // اسم فصل‌ها همون اسمیه که ادمین توی صفحه‌ی اصلی گذاشته (با تغییرش، این‌جا هم خودکار عوض می‌شه)
   const chapterName = (key) => chapterTitles?.[key] || DEFAULT_CHAPTER_TITLES[key];
-  const silverChapterNames = ["basic", "advanced", "extra"].map(chapterName).join(tr("، "));
-  const goldChapterNames = ["fight", "fightb", "partner", "focus"].map(chapterName).join(tr("، "));
-  // به‌محض اینکه ادمین حتی یکی از فصل‌های طلایی (مبارزه/اسپارینگ/استایل) رو برای کاربرا باز کنه،
-  // خرید اشتراک طلایی هم همون لحظه فعال می‌شه
-  const goldUnlocked = Boolean(chapterVisibility?.fight || chapterVisibility?.fightb || chapterVisibility?.partner || chapterVisibility?.focus);
+  const chapterNames = ["basic", "advanced", "extra"].map(chapterName).join(tr("، "));
   const [loadingPlan, setLoadingPlan] = useState(null); // "silver" | null
   const [error, setError] = useState("");
   const [applied, setApplied] = useState(null); // کد تخفیف اعمال‌شده
@@ -15728,7 +16103,7 @@ function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, 
       // چون سرور واقعی وصل نیست، خرید رو فقط شبیه‌سازی می‌کنیم تا بتونی قفل شدن/باز شدن فصل‌ها رو تست کنی
       await new Promise((r) => setTimeout(r, 500));
       const twoYearsFromNow = Date.now() + 2 * 365 * 24 * 60 * 60 * 1000;
-      onPlanConfirmed?.(planKey === "gold" ? "gold" : "silver", twoYearsFromNow);
+      onPlanConfirmed?.("silver", twoYearsFromNow);
       setLoadingPlan(null);
       return;
     }
@@ -15743,15 +16118,14 @@ function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, 
     }
   };
 
-  const badgeSrc = plan === "gold" || plan === "silver" ? "assets/medal-sub-gold.webp" : "assets/medal-sub-bronze.webp";
-  const badgeLabel = plan === "gold" ? tr("اشتراک دوره دوم") : plan === "silver" ? tr("اشتراک دوره اول") : tr("اشتراک برنزی");
+  const badgeSrc = hasSub(plan) ? "assets/medal-sub-gold.webp" : "assets/medal-sub-bronze.webp";
+  const badgeLabel = hasSub(plan) ? tr("اشتراک ویژه") : tr("اشتراک برنزی");
 
   const renderPlanBody = (k, names) => {
     const p = pl[k];
-    const isC1 = k !== "gold"; // سه باکس دوره اول: طلایی / نقره‌ای / برنزی
-    const active = isC1 ? (plan === "silver" || plan === "gold") : plan === "gold";
+        const active = hasSub(plan);
     const loading = loadingPlan === k;
-    const canBuy = isC1 ? true : goldUnlocked;
+    const canBuy = true;
     const ff = { fontFamily: "Vazirmatn, sans-serif" };
     const dp = applied?.prices?.[k];
     return (
@@ -15769,13 +16143,13 @@ function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, 
             {p.badge || tr("دسترسی کامل")}</span>
         )}
         <p style={{ ...ff, ...GRAD_WHITE, fontWeight: 800 }} className="text-xs leading-5 mt-1 mb-2">
-          {p.description || tr("دسترسی به ۳ فصل ({names})", { names })}
+          {p.description || tr("همه‌ی فصل‌ها ({names}) و فصل‌های آینده", { names })}
         </p>
         <div className="w-full">
           {active ? (
             <div className="rounded-xl py-2 text-center" style={{ background: "rgba(0,0,0,0.55)", border: "1px solid rgba(255,200,70,0.6)" }}>
               <span style={{ ...ff, color: "#FFFFFF" }} className="text-sm font-black">
-                {isC1 ? tr("اشتراک دوره اول تو فعاله ✓") : tr("اشتراک دوره دوم تو فعاله ✓")}</span>
+                {tr("اشتراک تو فعاله ✓")}</span>
               {planExpiresAt && (
                 <p style={{ ...ff, color: "#E9ECF2" }} className="text-xs font-bold mt-0.5">
                   {tr("معتبر تا {date}", { date: formatExpiryDate(planExpiresAt) })}</p>
@@ -15785,10 +16159,10 @@ function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, 
             <button
               onClick={() => handleBuy(k)}
               disabled={loading}
-              style={{ ...ff, background: loading ? "#1f3a28" : isC1 ? "linear-gradient(135deg, #1FA855, #2fd37a)" : "linear-gradient(135deg, #6B7280, #9CA3AF)", color: loading ? "#5a7a63" : "#FFFFFF", boxShadow: loading ? "none" : isC1 ? "0 0 16px rgba(47,211,122,0.5)" : "0 0 14px rgba(120,128,140,0.5)" }}
+              style={{ ...ff, background: loading ? "#1f3a28" : "linear-gradient(135deg, #1FA855, #2fd37a)", color: loading ? "#5a7a63" : "#FFFFFF", boxShadow: loading ? "none" : "0 0 16px rgba(47,211,122,0.5)" }}
               className={`w-full rounded-xl py-2.5 font-black text-sm ${loading ? "" : "plan-cta"}`}
             >
-              {loading ? tr("در حال اتصال به درگاه…") : p.buttonText || (isC1 ? tr("خرید اشتراک دوره اول") : tr("خرید اشتراک دوره دوم"))}
+              {loading ? tr("در حال اتصال به درگاه…") : p.buttonText || tr("خرید اشتراک")}
             </button>
           ) : (
             <button disabled style={{ ...ff, background: "rgba(107,114,128,0.5)", color: "#D5D9E0", cursor: "not-allowed" }} className="w-full rounded-xl py-2.5 font-black text-sm">
@@ -15841,25 +16215,15 @@ function SubscriptionScreen({ aPlusEnabled, onToggleAPlus, plan, planExpiresAt, 
       {/* سه باکس دوره اول: زیر هم، با اسکرول عمودی صفحه، روی پس‌زمینه‌ی نوک‌مدادی */}
       <div dir={APP_DIR} style={{ margin: "0 -20px 20px", padding: "18px 20px", display: "flex", flexDirection: "column", gap: 18, background: "transparent", borderTop: "1px solid #6a6f78", borderBottom: "1px solid #1a1b1e", boxShadow: "inset 0 8px 18px rgba(0,0,0,0.35), inset 0 -8px 18px rgba(0,0,0,0.35)" }}>
         <PlanFrame img="assets/plan-first.webp" edit={isAdmin && <PlanEditButton onClick={() => setEditingPlan("silver")} />}>
-          {renderPlanBody("silver", silverChapterNames)}
+          {renderPlanBody("silver", chapterNames)}
         </PlanFrame>
         <PlanFrame img="assets/plan-silver.webp" tier="silver" label={tr("نقره‌ای")} delay={0.8} edit={isAdmin && <PlanEditButton onClick={() => setEditingPlan("silver6")} />}>
-          {renderPlanBody("silver6", silverChapterNames)}
+          {renderPlanBody("silver6", chapterNames)}
         </PlanFrame>
         <PlanFrame img="assets/plan-bronze.webp" tier="bronze" label={tr("برنزی")} delay={1.2} edit={isAdmin && <PlanEditButton onClick={() => setEditingPlan("bronze3")} />}>
-          {renderPlanBody("bronze3", silverChapterNames)}
+          {renderPlanBody("bronze3", chapterNames)}
         </PlanFrame>
       </div>
-      {/* دوره A+ (اشتراک دوم): فقط وقتی ادمین فعالش کرده برای همه دیده می‌شه؛ ادمین و کسی که قبلاً خریده همیشه می‌بینه */}
-      {(aPlusEnabled || isAdmin || plan === "gold") && (
-        <div className="mb-3">
-          {isAdmin && <APlusSwitch enabled={aPlusEnabled} onToggle={onToggleAPlus} />}
-          <PlanFrame img="assets/plan-second.webp" delay={1.6} edit={isAdmin && <PlanEditButton onClick={() => setEditingPlan("gold")} />}>
-            {renderPlanBody("gold", goldChapterNames)}
-          </PlanFrame>
-        </div>
-      )}
-
       {error && (
         <p style={{ fontFamily: "Vazirmatn, sans-serif", color: "#D91E2B" }} className="text-xs text-center mt-2">
           {error}
@@ -17117,7 +17481,7 @@ function App() {
     "basic",
     "advanced",
     "extra",
-    ...NEW_CHAPTER_KEYS.filter((k) => authUser?.isAdmin || ((aPlusEnabled || authUser?.plan === "gold") && chapterVisibility?.[k])),
+    ...NEW_CHAPTER_KEYS.filter((k) => authUser?.isAdmin || (aPlusEnabled && chapterVisibility?.[k])),
   ];
   const nextLesson = computeNextLesson(
     lastLesson,
@@ -17203,10 +17567,8 @@ function App() {
   };
 
   const openLesson = (curriculumKey, item) => {
-    const isGoldChapter = ["fight", "fightb", "partner", "focus"].includes(curriculumKey);
     // ادمین خودش همیشه به همه‌ی فصل‌ها دسترسی داره، نیازی به خرید اشتراک نداره
-    const hasAccess =
-      authUser?.isAdmin || (isGoldChapter ? authUser?.plan === "gold" : authUser?.plan === "silver");
+    const hasAccess = authUser?.isAdmin || hasSub(authUser?.plan);
     if (item.n > FREE_LESSONS_COUNT && !hasAccess) {
       setStep("subscription");
       return;
@@ -17506,7 +17868,8 @@ function App() {
             />
           )}
           {step === "stats" && <StatsScreen onBack={() => setStep("home")} />}
-          {step === "shops" && <ShopsScreen isAdmin={Boolean(authUser?.isAdmin)} authToken={authToken} onSupport={handleOpenSupport} onEnabledChange={setShopsOn} onBack={() => { setStep("home"); setMenuOpen(true); }} />}
+          {step === "shops" && <ShopsScreen isAdmin={Boolean(authUser?.isAdmin)} authToken={authToken} accountId={authUser?.identifier} onSupport={handleOpenSupport} onOpenChat={(id) => openMyChat({ id, status: "open" })} onEnabledChange={setShopsOn} onBack={() => { setStep("home"); setMenuOpen(true); }} />}
+          {step === "addresses" && <AddressesScreen authToken={authToken} isGuest={Boolean(authUser?.isGuest)} onBack={() => { setStep("home"); setMenuOpen(true); }} />}
           {step === "info-privacy" && <PrivacyScreen authToken={authToken} onBack={() => { setStep("home"); setMenuOpen(true); }} />}
           {step === "info-about" && (
             <EditableContent
@@ -17634,6 +17997,10 @@ function App() {
               onReopenChat={authUser?.isAdmin ? () => handleChatStatus("reopen") : undefined}
               onNewChat={startNewChat}
               defaultMessage={supportDefaultMsg}
+              authToken={authToken}
+              chatId={activeChat?.id}
+              userIdentifier={activeChat?.identifier}
+              onAddressSent={(message) => { setSupportMessages((prev) => [...prev, { sender: "user", message, createdAt: Date.now() }]); setSupportStatus("pending"); }}
               onBack={() => {
                 if (authUser?.isAdmin) openSupportInbox(activeChat?.status === "closed" ? "closed" : supportTab);
                 else openSupportList();
