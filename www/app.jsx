@@ -7924,14 +7924,14 @@ async function storeApi(token, method, path, body) {
 }
 
 // صفحه‌ی تمام‌قد روی صفحه‌ی فعلی
-function ShopSheet({ title, onBack, children, z = 60 }) {
+function ShopSheet({ title, onBack, children, z = 60, dark }) {
   return (
-    <div className="absolute inset-0 flex flex-col" dir="rtl" style={{ ...SHOP_F, zIndex: z, background: "#F6F5F2", color: "#0B0B0D" }}>
-      <div className="shrink-0 flex items-center gap-3 px-4 py-3" style={{ background: "#fff", borderBottom: "1px solid #E3E1DC" }}>
-        <button onClick={onBack} className="rounded-lg px-3 py-1.5 text-sm font-bold" style={{ background: "#DAD6CE" }}>{tr("› بازگشت")}</button>
-        <div className="text-sm font-black">{title}</div>
+    <div className="absolute inset-0 flex flex-col sh-fx" dir="rtl" style={{ ...SHOP_F, zIndex: z, background: dark ? "radial-gradient(120% 70% at 50% 0%,#3a0f15 0%,#141216 55%,#0B0B0D 100%)" : "#F6F5F2", color: dark ? "#F3EEE6" : "#0B0B0D", animation: dark ? "shSlide .35s ease-out both" : undefined }}>
+      <div className="shrink-0 flex items-center gap-3 px-4 py-3" style={{ background: dark ? "rgba(11,11,13,.7)" : "#fff", borderBottom: dark ? "1px solid rgba(245,200,75,.25)" : "1px solid #E3E1DC" }}>
+        <button onClick={onBack} className="rounded-lg px-3 py-1.5 text-sm font-bold" style={{ background: "#DAD6CE", color: "#0B0B0D" }}>{tr("› بازگشت")}</button>
+        <div className="text-sm font-black truncate">{title}</div>
       </div>
-      <div className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-3">{children}</div>
+      <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 flex flex-col gap-3">{children}</div>
     </div>
   );
 }
@@ -8056,29 +8056,36 @@ function ChatAddressBar({ authToken, isAdmin, chatId, userIdentifier, onSent }) 
 function ProductPage({ product, isAdmin, onBack, onAdd, onBuy, cartTotal, onCart }) {
   const imgs = [product.img1, product.img2].filter(Boolean);
   const [page, setPage] = useState(0);
-  const [added, setAdded] = useState(false);
+  const [added, setAdded] = useState(0);
+  const price = useCountUp(product.price);
   const onScroll = (e) => setPage(Math.round(Math.abs(e.target.scrollLeft) / e.target.clientWidth));
+  const glass = { background: "rgba(255,255,255,.06)", border: "1px solid rgba(243,238,230,.14)" };
   return (
-    <ShopSheet title={product.name} onBack={onBack}>
-      <button onClick={onCart} className="flex justify-between rounded-2xl px-4 py-3 text-sm font-black shrink-0" style={{ background: "#0B0B0D", color: "#fff" }}><span>🛒 سبد خرید</span><span data-testid="product-cart-total">{shopFa(cartTotal)} تومان</span></button>
-      <div className="shrink-0">
-        <div onScroll={onScroll} data-testid="product-gallery" className="flex overflow-x-auto" style={{ scrollSnapType: "x mandatory", borderRadius: 20, background: "#fff", border: "1px solid #E3E1DC" }}>
-          {(imgs.length ? imgs : [""]).map((u, i) => (
-            <div key={i} className="shrink-0 flex items-center justify-center" style={{ width: "100%", aspectRatio: "1 / 1", scrollSnapAlign: "center" }}>
-              {u ? <img src={shopImg(u)} alt={product.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <span style={{ fontSize: 80 }}>🥊</span>}
-            </div>
-          ))}
+    <ShopSheet title={product.name} onBack={onBack} dark>
+      <button onClick={onCart} className="sh-press flex justify-between items-center rounded-2xl px-4 py-3 text-sm font-black shrink-0" style={glass}><span>🛒 سبد خرید</span><span key={added} data-testid="product-cart-total" style={{ color: "#F5C84B", animation: added ? "shBump .5s" : undefined }}>{shopFa(cartTotal)} تومان</span></button>
+      <div className="shrink-0 relative">
+        <div aria-hidden="true" style={{ position: "absolute", inset: -40, background: "repeating-conic-gradient(rgba(245,200,75,.13) 0 9deg,transparent 9deg 24deg)", borderRadius: "50%", animation: "shRays 28s linear infinite", pointerEvents: "none" }} />
+        <div className="relative" style={{ animation: "shCard .7s cubic-bezier(.2,.9,.25,1.2) both" }}>
+          <div onScroll={onScroll} data-testid="product-gallery" className="flex overflow-x-auto sh-noscroll" style={{ scrollSnapType: "x mandatory", borderRadius: 26, background: "#fff", border: "2px solid rgba(245,200,75,.55)", boxShadow: "0 18px 40px rgba(217,30,43,.35)" }}>
+            {(imgs.length ? imgs : [""]).map((u, i) => (
+              <div key={i} className="shrink-0 flex items-center justify-center" style={{ width: "100%", aspectRatio: "1 / 1", scrollSnapAlign: "center" }}>
+                {u ? <img src={shopImg(u)} alt={product.name} style={{ width: "100%", height: "100%", objectFit: "contain", animation: "shFloat 4s ease-in-out infinite" }} /> : <span style={{ fontSize: 80 }}>🥊</span>}
+              </div>
+            ))}
+          </div>
         </div>
-        {imgs.length > 1 && <div className="flex justify-center gap-1.5 mt-2">{imgs.map((_, i) => <span key={i} style={{ width: 8, height: 8, borderRadius: 4, background: page === i ? "#D91E2B" : "#C9C6BF" }} />)}</div>}
+        {imgs.length > 1 && <div className="relative flex justify-center gap-1.5 mt-3">{imgs.map((_, i) => <span key={i} style={{ width: page === i ? 26 : 8, height: 8, borderRadius: 4, background: page === i ? "#D91E2B" : "rgba(243,238,230,.4)", transition: "width .3s,background .3s" }} />)}</div>}
       </div>
-      <div className="rounded-2xl p-4 text-center shrink-0" style={{ background: "#fff", border: "2px solid #12914A" }}>
-        <div className="text-xs font-bold" style={{ color: "#6B6872" }}>قیمت</div>
-        <div className="text-2xl font-black" data-testid="product-price" style={{ color: "#12914A" }}>{shopFa(product.price)} تومان</div>
+      <div className="relative text-center text-lg font-black leading-8 rounded-2xl px-3 py-2 shrink-0" style={{ ...glass, animation: "shIn .5s .1s both" }}>{product.name}</div>
+      <div className="relative overflow-hidden rounded-2xl p-4 text-center shrink-0" style={{ background: "linear-gradient(135deg,#0f3d26,#12914A)", animation: "shIn .5s .18s both", color: "#fff" }}>
+        <div className="text-xs font-bold" style={{ opacity: 0.8 }}>قیمت</div>
+        <div className="text-2xl font-black" data-testid="product-price">{shopFa(price)} تومان</div>
+        <span aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: 60, background: "linear-gradient(90deg,transparent,rgba(255,255,255,.3),transparent)", animation: "shSweep 3.2s infinite" }} />
       </div>
-      <button onClick={onBuy} data-testid="buy-now" className="shrink-0" style={shopBtn("#D91E2B", { fontSize: 15, padding: 14 })}>⚡ خرید فوری</button>
-      <button onClick={() => { onAdd(); setAdded(true); }} data-testid="add-cart" className="shrink-0" style={shopBtn("#0B0B0D", { fontSize: 15, padding: 14 })}>{added ? "✓ اضافه شد — یکی دیگه" : "🛒 افزودن به سبد خرید"}</button>
-      <div className="rounded-2xl p-4 shrink-0" style={{ background: "#fff", border: "1px solid #E3E1DC" }}>
-        <div className="text-sm font-black mb-2">مشخصات محصول</div>
+      <button onClick={onBuy} data-testid="buy-now" className="sh-press relative overflow-hidden shrink-0" style={shopBtn("linear-gradient(90deg,#D91E2B,#FF4A57)", { fontSize: 15, padding: 15, animation: "shIn .5s .26s both", boxShadow: "0 10px 26px rgba(217,30,43,.45)" })}>⚡ خرید فوری<span aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: 60, background: "linear-gradient(90deg,transparent,rgba(255,255,255,.4),transparent)", animation: "shSweep 2.6s infinite" }} /></button>
+      <button onClick={() => { onAdd(); setAdded((n) => n + 1); }} data-testid="add-cart" className="sh-press shrink-0" style={shopBtn("transparent", { fontSize: 15, padding: 14, border: "2px solid #F5C84B", color: "#F5C84B", animation: "shIn .5s .34s both" })}>{added ? "✓ اضافه شد — یکی دیگه" : "🛒 افزودن به سبد خرید"}</button>
+      <div className="rounded-2xl p-4 shrink-0" style={{ ...glass, animation: "shIn .5s .42s both" }}>
+        <div className="text-sm font-black mb-2" style={{ color: "#F5C84B" }}>مشخصات محصول</div>
         <div className="text-sm leading-8" style={{ whiteSpace: "pre-wrap" }}>{product.specs || "مشخصاتی ثبت نشده."}</div>
       </div>
     </ShopSheet>
@@ -8194,45 +8201,47 @@ function useShopStore({ shop, isAdmin, authToken, accountId, edit, onOpenChat })
   );
 
   const bar = (
-    <button onClick={() => { setMsg(""); setView({ type: "cart" }); }} data-testid="cart-bar" className="shrink-0 flex items-center justify-between px-4 py-3 text-sm font-black" style={{ ...SHOP_F, background: "#0B0B0D", color: "#fff" }}>
-      <span>🛒 سبد خرید {count > 0 && <span className="rounded-full px-2 py-0.5 text-xs" style={{ background: "#D91E2B" }}>{shopFa(count)}</span>}</span>
-      <span data-testid="cart-total">{shopFa(total)} تومان</span>
+    <button onClick={() => { setMsg(""); setView({ type: "cart" }); }} data-testid="cart-bar" className="shrink-0 flex items-center justify-between px-4 py-3 text-sm font-black" style={{ ...SHOP_F, background: "linear-gradient(90deg,#0B0B0D,#24121a,#0B0B0D)", color: "#fff", borderBottom: "2px solid #D91E2B", animation: "shDrop .45s ease-out both" }}>
+      <span>🛒 سبد خرید {count > 0 && <span key={count} className="inline-block rounded-full px-2 py-0.5 text-xs" style={{ background: "#D91E2B", animation: "shBump .5s" }}>{shopFa(count)}</span>}</span>
+      <span data-testid="cart-total" style={{ color: "#F5C84B" }}>{shopFa(total)} تومان</span>
     </button>
   );
 
   const rows = (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       {cat === null && <div className="text-center text-sm py-4">در حال بارگذاری محصولات…</div>}
       {(cat?.categories || []).map((c) => {
         const items = products.filter((p) => p.categoryId === c.id);
         return (
-          <section key={c.id} data-testid="shop-row">
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <h2 className="text-base font-black">{c.title}</h2>
+          <ShopReveal key={c.id} data-testid="shop-row" data-cat={c.id}>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <h2 className="text-base font-black flex items-center gap-2 flex-1"><span style={{ width: 6, height: 22, borderRadius: 3, background: "linear-gradient(#F5C84B,#D91E2B)" }} />{c.title}<span aria-hidden="true" className="flex-1" style={{ height: 2, background: "linear-gradient(to left,#D91E2B,transparent)", transformOrigin: "right", animation: "shLine 1s .2s both" }} /></h2>
               {isAdmin && edit && (
                 <div className="flex gap-1">
-                  <button onClick={async () => apply(await storeApi(authToken, "PUT", `/shops/${shopId}/categories/${c.id}`, { dir: -1 }))} style={shopBtn("#0B0B0D", { padding: "4px 9px" })}>▲</button>
-                  <button onClick={async () => apply(await storeApi(authToken, "PUT", `/shops/${shopId}/categories/${c.id}`, { dir: 1 }))} style={shopBtn("#0B0B0D", { padding: "4px 9px" })}>▼</button>
-                  <button onClick={async () => { const t = window.prompt("اسم جدید دسته", c.title); if (t) apply(await storeApi(authToken, "PUT", `/shops/${shopId}/categories/${c.id}`, { title: t })); }} style={shopBtn("#0B0B0D", { padding: "4px 9px" })}>✎</button>
+                  <button onClick={async () => apply(await storeApi(authToken, "PUT", `/shops/${shopId}/categories/${c.id}`, { dir: -1 }))} style={shopBtn("#2c2a33", { padding: "4px 9px" })}>▲</button>
+                  <button onClick={async () => apply(await storeApi(authToken, "PUT", `/shops/${shopId}/categories/${c.id}`, { dir: 1 }))} style={shopBtn("#2c2a33", { padding: "4px 9px" })}>▼</button>
+                  <button onClick={async () => { const t = window.prompt("اسم جدید دسته", c.title); if (t) apply(await storeApi(authToken, "PUT", `/shops/${shopId}/categories/${c.id}`, { title: t })); }} style={shopBtn("#2c2a33", { padding: "4px 9px" })}>✎</button>
                   <button onClick={async () => { if (window.confirm(`دسته‌ی «${c.title}» و همه‌ی محصولاتش حذف بشه؟`)) apply(await storeApi(authToken, "DELETE", `/shops/${shopId}/categories/${c.id}`)); }} style={shopBtn("#D91E2B", { padding: "4px 9px" })}>🗑</button>
                 </div>
               )}
             </div>
-            <div className="flex gap-3 overflow-x-auto pb-2" style={{ scrollSnapType: "x mandatory" }}>
-              {items.map((p) => (
-                <div key={p.id} className="shrink-0 relative" style={{ width: 148, scrollSnapAlign: "start" }}>
-                  <button onClick={() => setView({ type: "product", id: p.id })} data-testid="product-tile" className="block w-full text-start" style={{ opacity: p.active ? 1 : 0.5 }}>
-                    <div className="flex items-center justify-center overflow-hidden" style={{ width: 148, height: 148, borderRadius: 18, background: "#fff", border: "1px solid #E3E1DC" }}>{p.img1 || p.img2 ? <img src={shopImg(p.img1 || p.img2)} alt={p.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span style={{ fontSize: 44 }}>🥊</span>}</div>
-                    <div className="text-xs font-black mt-1.5 truncate">{p.name}</div>
-                    <div className="text-xs font-bold" style={{ color: "#12914A" }}>{shopFa(p.price)} تومان</div>
+            <div className="flex gap-3 overflow-x-auto pt-1 pb-3 sh-noscroll" style={{ scrollSnapType: "x mandatory" }}>
+              {items.map((p, i) => (
+                <div key={p.id} className="shrink-0 relative sh-card" style={{ width: 154, scrollSnapAlign: "start", animationDelay: `${Math.min(i, 5) * 0.09}s` }}>
+                  <button onClick={() => setView({ type: "product", id: p.id })} data-testid="product-tile" className="sh-press block w-full" style={{ opacity: p.active ? 1 : 0.5 }}>
+                    <div className="relative flex items-center justify-center overflow-hidden" style={{ width: 154, height: 154, borderRadius: 22, background: "#fff", border: "1.5px solid rgba(245,200,75,.5)", boxShadow: "0 10px 24px rgba(0,0,0,.45)" }}>
+                      {p.img1 || p.img2 ? <img src={shopImg(p.img1 || p.img2)} alt={p.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span style={{ fontSize: 44 }}>🥊</span>}
+                      <span aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: 45, background: "linear-gradient(90deg,transparent,rgba(255,255,255,.65),transparent)", animation: `shSweep 4.5s ${i * 0.35}s infinite` }} />
+                    </div>
+                    <div data-testid="product-name" className="mt-2 flex items-center justify-center text-center text-xs font-black leading-5 rounded-xl px-2 py-1.5" style={{ minHeight: 52, background: "linear-gradient(135deg,#2a1419,#17161A)", border: "1px solid rgba(217,30,43,.75)", color: "#F3EEE6" }}><span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{p.name}</span></div>
                   </button>
                   {isAdmin && edit && <button onClick={() => setView({ type: "edit", id: p.id, categoryId: c.id })} className="absolute" style={shopBtn("#0B0B0D", { top: 6, left: 6, padding: "4px 9px" })}>✎</button>}
                 </div>
               ))}
-              {isAdmin && edit && <button onClick={() => setView({ type: "edit", categoryId: c.id })} data-testid="product-add" className="shrink-0 text-sm font-black" style={{ width: 148, height: 148, borderRadius: 18, border: "2px dashed #0B0B0D", background: "rgba(255,255,255,.7)" }}>＋ محصول</button>}
-              {!items.length && !(isAdmin && edit) && <div className="flex items-center justify-center text-xs" style={{ width: "100%", height: 70, borderRadius: 16, background: "rgba(255,255,255,.8)", color: "#6B6872" }}>به‌زودی…</div>}
+              {isAdmin && edit && <button onClick={() => setView({ type: "edit", categoryId: c.id })} data-testid="product-add" className="shrink-0 text-sm font-black" style={{ width: 154, height: 154, borderRadius: 22, border: "2px dashed #F5C84B", background: "rgba(255,255,255,.06)", color: "#F5C84B" }}>＋ محصول</button>}
+              {!items.length && !(isAdmin && edit) && <div className="flex items-center justify-center gap-2 text-xs" style={{ width: "100%", height: 74, borderRadius: 18, background: "rgba(255,255,255,.05)", border: "1px dashed rgba(243,238,230,.25)", color: "#CFC9BF" }}><span style={{ display: "inline-block", fontSize: 22, animation: "shFloat 2.4s ease-in-out infinite" }}>🥊</span>به‌زودی…</div>}
             </div>
-          </section>
+          </ShopReveal>
         );
       })}
       {isAdmin && edit && cat && (
@@ -8275,10 +8284,44 @@ function useShopStore({ shop, isAdmin, authToken, accountId, edit, onOpenChat })
   } else if (view?.type === "edit") {
     overlay = <ProductEditor shopId={shopId} authToken={authToken} categoryId={view.categoryId} product={current} onCatalog={(r) => setCat(r)} onBack={() => setView(null)} />;
   }
-  return { bar, rows, overlay };
+  return { bar, rows, overlay, categories: cat?.categories || [] };
 }
 
-const SHOP_CSS = "@keyframes shIn{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}@keyframes shSpin{to{transform:rotate(360deg)}}@keyframes shShine{0%{transform:translateX(-130%) skewX(-20deg)}100%{transform:translateX(260%) skewX(-20deg)}}@keyframes shFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}@keyframes shZoom{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}";
+const SHOP_CSS = "@keyframes shIn{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}@keyframes shSpin{to{transform:rotate(360deg)}}@keyframes shShine{0%{transform:translateX(-130%) skewX(-20deg)}100%{transform:translateX(260%) skewX(-20deg)}}@keyframes shFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}@keyframes shZoom{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}"
+  + "@keyframes shKen{from{transform:scale(1.04)}to{transform:scale(1.18) translateY(-6px)}}@keyframes shEmber{0%{transform:translateY(0) scale(1);opacity:0}15%{opacity:.9}100%{transform:translateY(-190px) scale(.3);opacity:0}}@keyframes shPulse{0%,100%{opacity:.35;transform:scale(1)}50%{opacity:.8;transform:scale(1.14)}}"
+  + "@keyframes shLine{from{transform:scaleX(0)}to{transform:scaleX(1)}}@keyframes shCard{from{opacity:0;transform:translateY(34px) scale(.86)}to{opacity:1;transform:none}}@keyframes shSweep{0%,62%{transform:translateX(-160%) skewX(-20deg)}100%{transform:translateX(320%) skewX(-20deg)}}@keyframes shRays{to{transform:rotate(360deg)}}@keyframes shSlide{from{opacity:0;transform:translateX(-36px)}to{opacity:1;transform:none}}@keyframes shBump{0%{transform:scale(1)}35%{transform:scale(1.45)}65%{transform:scale(.9)}100%{transform:scale(1)}}@keyframes shDrop{from{opacity:0;transform:translateY(-100%)}to{opacity:1;transform:none}}"
+  + ".sh-reveal{opacity:0;transform:translateY(30px);transition:opacity .6s ease,transform .6s cubic-bezier(.2,.8,.2,1)}.sh-reveal.sh-on{opacity:1;transform:none}.sh-card{animation:shCard .65s cubic-bezier(.2,.9,.25,1.25) both;animation-play-state:paused}.sh-on .sh-card{animation-play-state:running}.sh-press{transition:transform .18s}.sh-press:active{transform:scale(.94)}.sh-noscroll::-webkit-scrollbar{display:none}"
+  + "@media (prefers-reduced-motion: reduce){.sh-fx *{animation-duration:.01s!important;animation-iteration-count:1!important;animation-delay:0s!important;transition:none!important}}";
+
+// هر بخش وقتی به دید کاربر می‌رسه ظاهر می‌شه؛ اگه گوشی IntersectionObserver نداشت، از اول دیده می‌شه
+function ShopReveal({ children, ...rest }) {
+  const ref = useRef(null);
+  const [on, setOn] = useState(typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (on || !ref.current) return undefined;
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { setOn(true); io.disconnect(); } }, { threshold: 0.08 });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, [on]);
+  return <section ref={ref} className={"sh-reveal" + (on ? " sh-on" : "")} {...rest}>{children}</section>;
+}
+
+// شمارش متحرک قیمت در صفحه‌ی محصول
+function useCountUp(target) {
+  const [v, setV] = useState(0);
+  useEffect(() => {
+    let raf = 0, start = 0;
+    const step = (t) => {
+      if (!start) start = t;
+      const k = Math.min(1, (t - start) / 700);
+      setV(Math.round(target * (1 - Math.pow(1 - k, 3))));
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target]);
+  return v;
+}
 function ShopsScreen({ onBack, isAdmin, authToken, accountId, onSupport, onOpenChat, onEnabledChange }) {
   const [shops, setShops] = useState(null);
   const [enabled, setEnabled] = useState(false);
@@ -8328,32 +8371,39 @@ function ShopsScreen({ onBack, isAdmin, authToken, accountId, onSupport, onOpenC
     const photos = sel.photos || [];
     const icon = /اینستا|insta/i.test(sel.linkLabel + sel.linkUrl) ? "📸" : "🌐";
     return (
-      <div className="flex-1 relative overflow-hidden" dir={APP_DIR} style={{ ...F, background: "#fff url(assets/shop-bg.webp) center/cover", color: "#0B0B0D" }}>
+      <div className="flex-1 relative overflow-hidden sh-fx" dir={APP_DIR} style={{ ...F, background: "radial-gradient(120% 60% at 50% 0%,#33101a 0%,#131116 50%,#0B0B0D 100%)", color: "#F3EEE6" }}>
         <style>{SHOP_CSS}</style>
         {hidden}
         <div className="absolute inset-0 flex flex-col">
         {store.bar}
-        <div className="flex-1 overflow-y-auto pb-10">
-          <div className="relative" style={{ height: 190, overflow: "hidden", background: "linear-gradient(135deg,#D91E2B,#3a0d12)" }}>
-            {sel.cover && <img src={abs(sel.cover)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", filter: "blur(14px) brightness(.8)", transform: "scale(1.2)" }} />}
-            <div className="absolute inset-0" style={{ background: "linear-gradient(180deg,rgba(255,255,255,0) 40%,#fff 100%)" }} />
+        <div className="flex-1 overflow-y-auto overflow-x-hidden pb-10">
+          <div className="relative" style={{ height: 210, overflow: "hidden", background: "linear-gradient(135deg,#D91E2B,#3a0d12)" }}>
+            {sel.cover && <img src={abs(sel.cover)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", filter: "blur(5px) brightness(.55)", animation: "shKen 14s ease-in-out infinite alternate" }} />}
+            <div className="absolute inset-0" style={{ background: "linear-gradient(180deg,rgba(11,11,13,0) 35%,#230d16 100%)" }} />
+            {Array.from({ length: 14 }, (_, i) => <span key={i} aria-hidden="true" style={{ position: "absolute", bottom: -6, left: `${(i * 37) % 100}%`, width: 3 + (i % 3) * 2, height: 3 + (i % 3) * 2, borderRadius: "50%", background: i % 2 ? "#F5C84B" : "#FF4A57", boxShadow: "0 0 8px currentColor", opacity: 0, animation: `shEmber ${3 + (i % 5) * 0.7}s ${(i % 7) * 0.45}s ease-in infinite` }} />)}
             <button onClick={() => { setSelId(null); setEdit(false); }} className="absolute rounded-lg px-3 py-1.5 text-sm font-bold" style={{ top: 12, right: 14, background: "#DAD6CE", color: "#0B0B0D" }}>{tr("› بازگشت")}</button>
             {isAdmin && <button onClick={() => { setDraft(sel); setEdit(!edit); setMsg(""); }} className="absolute" style={{ ...ab, top: 12, left: 14 }}>{edit ? "× بستن ویرایش" : "✎ ویرایش"}</button>}
           </div>
           <div className="relative flex flex-col items-center" style={{ marginTop: -78, animation: "shIn .6s both" }}>
             <div className="relative" style={{ width: 138, height: 138 }}>
+              <div aria-hidden="true" style={{ position: "absolute", inset: -14, borderRadius: "50%", background: "radial-gradient(circle,rgba(217,30,43,.75),transparent 70%)", animation: "shPulse 2.4s ease-in-out infinite" }} />
               <div aria-hidden="true" style={{ position: "absolute", inset: 0, borderRadius: "50%", background: "conic-gradient(#D91E2B,#F5C84B,#4DA3FF,#D91E2B)", animation: "shSpin 6s linear infinite" }} />
               <div className="absolute flex items-center justify-center overflow-hidden" style={{ inset: 5, borderRadius: "50%", background: "#fff", border: "4px solid #fff" }}>
                 {sel.logo ? <img src={abs(sel.logo)} alt={sel.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span style={{ fontSize: 46 }}>🏪</span>}
               </div>
               {isAdmin && edit && <button onClick={() => pick("logo")} className="absolute" style={{ ...ab, bottom: -6, left: "50%", transform: "translateX(-50%)", whiteSpace: "nowrap" }}>{busy === "img" ? "…" : "📷 لوگو"}</button>}
             </div>
-            <h1 className="text-xl font-black mt-3 text-center px-6">{sel.name}</h1>
-            <div className="flex items-center gap-1.5 mt-1 rounded-full px-3 py-1 text-[11px] font-black" style={{ background: "#E8F7EE", color: "#12914A", border: "1px solid #BDE8CC" }}>✓ فروشگاه معتبر همکار آکادمی ناصری{!sel.active && " • غیرفعال"}</div>
+            <h1 className="text-xl font-black mt-3 text-center px-6" style={{ animation: "shIn .6s .15s both" }}>{sel.name}</h1>
+            <div className="flex items-center gap-1.5 mt-1 rounded-full px-3 py-1 text-[11px] font-black" style={{ background: "rgba(18,145,74,.18)", color: "#5EE59A", border: "1px solid rgba(94,229,154,.4)", animation: "shIn .6s .25s both" }}>✓ فروشگاه معتبر همکار آکادمی ناصری{!sel.active && " • غیرفعال"}</div>
           </div>
           <div className="px-5 mt-5 flex flex-col gap-4">
+            {store.categories.length > 0 && (
+              <div className="flex gap-2 overflow-x-auto sh-noscroll pb-1">
+                {store.categories.map((c, i) => <button key={c.id} onClick={(e) => e.currentTarget.closest(".sh-fx").querySelector(`[data-cat="${c.id}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" })} className="sh-press shrink-0 rounded-full px-4 py-2 text-xs font-black" style={{ ...F, background: "rgba(255,255,255,.08)", border: "1px solid rgba(245,200,75,.4)", color: "#F3EEE6", animation: `shSlide .45s ${i * 0.07}s both` }}>{c.title}</button>)}
+              </div>
+            )}
             {store.rows}
-            {sel.desc && <div className="rounded-2xl p-4 text-sm leading-8" style={{ background: "rgba(255,255,255,.92)", border: "1px solid #E3E1DC", whiteSpace: "pre-wrap", animation: "shIn .6s .1s both" }}>{sel.desc}</div>}
+            {sel.desc && <div className="rounded-2xl p-4 text-sm leading-8" style={{ background: "rgba(255,255,255,.06)", border: "1px solid rgba(243,238,230,.14)", whiteSpace: "pre-wrap", animation: "shIn .6s .1s both" }}>{sel.desc}</div>}
             {photos.length > 0 && (
               <div style={{ animation: "shIn .6s .2s both" }}>
                 <div className="text-sm font-black mb-2">تصاویر فروشگاه</div>
@@ -8373,9 +8423,9 @@ function ShopsScreen({ onBack, isAdmin, authToken, accountId, onSupport, onOpenC
                 <span aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, width: 60, background: "linear-gradient(90deg,transparent,rgba(255,255,255,.4),transparent)", animation: "shShine 2.6s infinite" }} />
               </button>
             ) : null}
-            <div className="text-[11px] leading-6 text-center" style={{ color: "#6B6872" }}>اطلاعات این صفحه را خود فروشگاه ارائه کرده است؛ پیش از خرید، کیفیت و اصالت کالا را هم بررسی کن.</div>
+            <div className="text-[11px] leading-6 text-center" style={{ color: "#9C97A3" }}>اطلاعات این صفحه را خود فروشگاه ارائه کرده است؛ پیش از خرید، کیفیت و اصالت کالا را هم بررسی کن.</div>
             {isAdmin && edit && (
-              <div className="rounded-2xl p-4 flex flex-col gap-2.5" style={{ background: "#fff", border: "2px solid #0B0B0D" }}>
+              <div className="rounded-2xl p-4 flex flex-col gap-2.5" style={{ background: "#fff", border: "2px solid #0B0B0D", color: "#0B0B0D" }}>
                 <div className="text-sm font-black">ویرایش فروشگاه (فقط ادمین)</div>
                 <input style={inp} placeholder="اسم فروشگاه" value={draft.name || ""} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
                 <textarea style={{ ...inp, minHeight: 130 }} placeholder="مشخصات فروشگاه: آدرس، شماره، تجهیزات، ضمانت..." value={draft.desc || ""} onChange={(e) => setDraft({ ...draft, desc: e.target.value })} />
